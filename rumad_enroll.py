@@ -28,8 +28,18 @@ import unicodedata
 try:
     import paramiko
     import pyte
-except ImportError:
-    print("Missing libraries. Run:  pip install paramiko pyte")
+except ImportError as e:
+    print(f"Missing library: {e}")
+    print(f"This script is running with: {sys.executable}")
+    print("Did you activate the virtual environment first?")
+    print("  Mac:     source .venv/bin/activate")
+    print("  Windows: .venv\\Scripts\\activate")
+    print("Then: pip install -r requirements.txt   (see '1. One-time setup' in README.md)")
+    sys.exit(1)
+
+if int(paramiko.__version__.split(".")[0]) >= 4:
+    print(f"paramiko {paramiko.__version__} is too new for RUMAD (it dropped the old SSH keys RUMAD uses).")
+    print("Fix it with:  pip install -r requirements.txt")
     sys.exit(1)
 
 HOST = "rumad.uprm.edu"
@@ -166,20 +176,37 @@ class Rumad:
         sock = socket.create_connection((HOST, PORT), timeout=20)
         t = paramiko.Transport(sock)
         t.start_client(timeout=20)
-        # RUMAD's "password" is blank: try every way a server might accept that.
-        for attempt in (
-            lambda: t.auth_none(LOGIN_USER),
-            lambda: t.auth_password(LOGIN_USER, ""),
-            lambda: t.auth_interactive(LOGIN_USER, lambda title, instr, prompts: [""] * len(prompts)),
+        # RUMAD's "password" is blank: try every way a server might accept that,
+        # and remember why each one failed so the error message is useful.
+        notes = []
+
+        def blank_answers(title, instructions, prompts):
+            notes.append(f"keyboard-interactive prompts: {[p[0] for p in prompts]}")
+            return [""] * len(prompts)
+
+        for name, attempt in (
+            ("none", lambda: t.auth_none(LOGIN_USER)),
+            ("password", lambda: t.auth_password(LOGIN_USER, "")),
+            ("keyboard-interactive", lambda: t.auth_interactive(LOGIN_USER, blank_answers)),
         ):
+            if not t.is_active():
+                notes.append(f"{name}: skipped, server closed the connection")
+                break
             try:
                 attempt()
-            except paramiko.SSHException:
-                pass
+            except paramiko.BadAuthenticationType as e:
+                notes.append(f"{name}: not allowed (server allows {e.allowed_types})")
+            except paramiko.SSHException as e:
+                notes.append(f"{name}: {type(e).__name__}: {e}")
             if t.is_authenticated():
                 break
         if not t.is_authenticated():
-            raise EnrollError("Could not log in as 'estudiante' (server refused blank password).")
+            details = "\n    ".join(notes)
+            raise EnrollError(
+                "Could not log in as 'estudiante' with a blank password.\n"
+                f"    Server version: {t.remote_version}\n    {details}\n"
+                "    Please send this whole message to whoever maintains the script."
+            )
         self.transport = t
         self.chan = t.open_session()
         self.chan.get_pty(term="xterm", width=COLS, height=ROWS)
@@ -437,8 +464,10 @@ def main():
     ap.add_argument("--retry-delay", type=int, default=20, help="seconds between retries (default 20)")
     ap.add_argument("--log", default=os.path.join(HERE, "rumad_log.txt"),
                     help="file to save screen snapshots (personal info is masked)")
-    ap.add_argument("-v", "--verbose", action="store_true", help="print every key sent")
+    ap.add_argument("-v", "--verbose", action="store_true", help="print every key sent and save SSH details to rumad_ssh_debug.log")
     args = ap.parse_args()
+    if args.verbose:
+        paramiko.util.log_to_file(os.path.join(HERE, "rumad_ssh_debug.log"))
 
     if args.setup:
         save_credentials(prompt_credentials(), args.creds)

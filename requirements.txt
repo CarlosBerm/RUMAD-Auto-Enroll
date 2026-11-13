@@ -1,0 +1,4 @@
+# RUMAD only offers old SSH host-key types (ssh-rsa / ssh-dss).
+# paramiko 4+ removed support for them, so stay on 3.x.
+paramiko>=3.4,<4
+pyte

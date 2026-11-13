@@ -1,0 +1,23 @@
+# --- Personal info: NEVER commit these ---
+credentials.json
+credentials*.json
+*.credentials.json
+courses.txt
+
+# --- Logs (screen snapshots / SSH debug output) ---
+rumad_log.txt
+rumad_ssh_debug.log
+*.log
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# --- Editors / OS ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

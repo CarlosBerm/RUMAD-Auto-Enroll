@@ -14,19 +14,60 @@ You set up your login info **once**. Every semester after that, you only change 
 
 ---
 
+## 0. Get the code onto your computer
+
+You need **Git** and **Python 3**:
+- **Mac:** open *Terminal* and run `git --version` and `python3 --version`. If Git isn't installed, the Mac offers to install the developer tools. Click *Install*. If Python is missing, download it from <https://www.python.org/downloads/>.
+- **Windows:** install Git from <https://git-scm.com/download/win> and Python 3 from <https://www.python.org/downloads/>. During the Python install, **check "Add Python to PATH"**.
+
+Next, open a terminal in the folder where you want to **keep** the project. Git creates a `RUMAD-Auto-Enroll` folder inside whatever folder you're in when you clone. For example, to keep it in Documents:
+- **Mac (Terminal):** `cd ~/Documents`
+- **Windows (Command Prompt):** `cd %USERPROFILE%\Documents`
+
+You can also open a terminal straight in a folder. On Mac, right-click the folder in Finder → **New Terminal at Folder**. On Windows, open the folder in File Explorer, type `cmd` in the address bar and press Enter.
+
+Then clone the repo and go into its folder:
+```
+git clone https://github.com/CarlosBerm/RUMAD-Auto-Enroll.git
+cd RUMAD-Auto-Enroll
+```
+(No Git? On the GitHub page, click **Code → Download ZIP**, unzip it, and open a terminal in that folder.)
+
+To get updates later, run `git pull` inside the folder.
+
+---
+
 ## 1. One-time setup
 
-### Install Python
-- **Windows:** download Python 3 from <https://www.python.org/downloads/>. During install, **check "Add Python to PATH"**.
-- **Mac:** Python 3 is usually already installed. Check with `python3 --version`.
+### Create a virtual environment and install the libraries
+A virtual environment (`.venv`) is a private copy of Python just for this project. With one, the libraries always install into the same Python that runs the script, so you won't get "missing library" errors.
 
-### Install the two libraries the script uses
-Open a terminal (Windows: *Command Prompt* or *PowerShell*; Mac: *Terminal*), go to the folder with the script, and run:
+Inside the `RUMAD-Auto-Enroll` folder, run:
 
+**Mac:**
 ```
-pip install paramiko pyte
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
 ```
-(On Mac, use `pip3` if `pip` doesn't work. On Windows, try `py -m pip install paramiko pyte` if that fails.)
+
+**Windows (Command Prompt):**
+```
+py -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+```
+(In PowerShell, use `.venv\Scripts\Activate.ps1`. If PowerShell blocks it, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, or just use Command Prompt.)
+
+When it's active, your prompt starts with **`(.venv)`**.
+
+> **Every time you open a new terminal** to use the script, `cd` into the folder and activate the venv first:
+> - Mac: `source .venv/bin/activate`
+> - Windows: `.venv\Scripts\activate`
+>
+> After that, `python rumad_enroll.py ...` works the same on Mac and Windows. Every command in this README assumes the venv is active.
+
+> **Using VS Code?** Open the `RUMAD-Auto-Enroll` folder with **File → Open Folder**. If the Python extension is installed, VS Code tries to activate `.venv` automatically in every new terminal (**Terminal → New Terminal**), so you can skip the activate command there. Check that the prompt starts with `(.venv)`. If it doesn't, press `Cmd+Shift+P` (Mac) or `Ctrl+Shift+P` (Windows), run **Python: Select Interpreter**, pick the one inside `.venv`, and open a new terminal.
 
 You do **not** need PuTTY. The script makes the SSH connection itself.
 
@@ -48,6 +89,8 @@ This creates `credentials.json` next to the script. **This file holds personal i
 ---
 
 ## 2. Each semester
+
+First, open a terminal in the folder and activate the venv (`source .venv/bin/activate` on Mac, `.venv\Scripts\activate` on Windows).
 
 ### Option A: put the courses on the command line
 ```
@@ -122,7 +165,8 @@ At the end you'll see something like:
 - Run with `-v` to see every key the script sends.
 - **"Semester menu never appeared"**: your login info is probably wrong. Run `--setup` again.
 - **"Personal-info screen never appeared"**: enrollment is probably closed right now, or it isn't your turn yet.
-- **"Could not log in as 'estudiante'"**: RUMAD is down or blocking connections. Try again later or use `--retries`.
+- **"Could not log in as 'estudiante'"**: the SSH login itself failed, before any of your info was sent. The message lists what the server said for each login method. Run again with `-v`, then send that message and the file `rumad_ssh_debug.log` to whoever maintains the script. Also check whether `ssh estudiante@rumad.uprm.edu` (press Enter at the password prompt) works by hand.
+- **"Incompatible ssh peer (no acceptable host key)"** or **"paramiko … is too new"**: you have a paramiko version that's too new. RUMAD uses an old SSH key type that paramiko 4+ no longer supports. With the venv active, run `pip install -r requirements.txt`. That installs the right version.
 - If RUMAD changes its screens, the script can get stuck. Send `rumad_log.txt` to whoever maintains the script so the screen text it looks for can be updated.
 
 ### All options
@@ -139,7 +183,7 @@ python rumad_enroll.py --help
 | `--start-at "YYYY-MM-DD HH:MM"` | wait until that time |
 | `--retries N` / `--retry-delay S` | retry if connecting or logging in fails |
 | `--log PATH` | where to save screen snapshots |
-| `-v` | print every key sent |
+| `-v` | print every key sent and save SSH details to `rumad_ssh_debug.log` |
 
 ---
 
