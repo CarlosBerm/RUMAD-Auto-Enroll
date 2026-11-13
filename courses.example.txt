@@ -1,0 +1,7 @@
+# One course per line:  COURSE:SECTION,BACKUP_SECTION,...
+# The script tries the sections in order and stops at the first one that works.
+# Lines starting with # are ignored. Copy this file to courses.txt and edit it.
+
+HUMA3112:001D,002D
+INGL3101:010
+MATE3031:001,040,060
