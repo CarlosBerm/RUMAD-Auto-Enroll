@@ -75,6 +75,10 @@ class EnrollError(Exception):
     pass
 
 
+class SSHLoginError(EnrollError):
+    """The SSH login as 'estudiante' itself was rejected (wrong/missing password)."""
+
+
 # --------------------------------------------------------------------------- #
 # Credentials
 # --------------------------------------------------------------------------- #
@@ -91,9 +95,16 @@ def ask_digits(label, length=None, secret=False):
         return value
 
 
+def ask_ssh_password():
+    print("The SSH login is user 'estudiante'. Type its password (the one PuTTY asks for),")
+    print("or just press Enter if it has none.")
+    return getpass.getpass("SSH password for 'estudiante' (hidden): ").strip()
+
+
 def prompt_credentials():
     print("\nEnter your RUMAD login info (no spaces, slashes or dashes).")
     return {
+        "ssh_password": ask_ssh_password(),
         "student_id": ask_digits("Student ID number (ex. 802999999)", 9),
         "access_code": ask_digits("Permanent access code (ex. 1234)", secret=True),
         "ssn_last4": ask_digits("Last 4 digits of SSN", 4, secret=True),
@@ -123,6 +134,10 @@ def load_credentials(path):
     missing = {"student_id", "access_code", "ssn_last4", "birth_date"} - set(creds)
     if missing:
         raise SystemExit(f"{path} is missing: {', '.join(sorted(missing))}. Run --setup again.")
+    if "ssh_password" not in creds:  # saved by an older version of the script
+        print(f"{path} has no SSH password yet.")
+        creds["ssh_password"] = ask_ssh_password()
+        save_credentials(creds, path)
     return creds
 
 
@@ -172,22 +187,22 @@ class Rumad:
         self.chan = None
 
     # ---- connection -------------------------------------------------------
-    def connect(self):
+    def connect(self, password=""):
         sock = socket.create_connection((HOST, PORT), timeout=20)
         t = paramiko.Transport(sock)
         t.start_client(timeout=20)
-        # RUMAD's "password" is blank: try every way a server might accept that,
+        # Try every way a server might accept the password (or a blank one),
         # and remember why each one failed so the error message is useful.
         notes = []
 
-        def blank_answers(title, instructions, prompts):
+        def answers(title, instructions, prompts):
             notes.append(f"keyboard-interactive prompts: {[p[0] for p in prompts]}")
-            return [""] * len(prompts)
+            return [password] * len(prompts)
 
         for name, attempt in (
             ("none", lambda: t.auth_none(LOGIN_USER)),
-            ("password", lambda: t.auth_password(LOGIN_USER, "")),
-            ("keyboard-interactive", lambda: t.auth_interactive(LOGIN_USER, blank_answers)),
+            ("password", lambda: t.auth_password(LOGIN_USER, password)),
+            ("keyboard-interactive", lambda: t.auth_interactive(LOGIN_USER, answers)),
         ):
             if not t.is_active():
                 notes.append(f"{name}: skipped, server closed the connection")
@@ -202,10 +217,13 @@ class Rumad:
                 break
         if not t.is_authenticated():
             details = "\n    ".join(notes)
-            raise EnrollError(
-                "Could not log in as 'estudiante' with a blank password.\n"
+            t.close()
+            which = "the saved SSH password" if password else "a blank password"
+            raise SSHLoginError(
+                f"Could not log in as 'estudiante' with {which}.\n"
                 f"    Server version: {t.remote_version}\n    {details}\n"
-                "    Please send this whole message to whoever maintains the script."
+                "    Check the SSH password (run --setup again to change it). If it's right,\n"
+                "    send this whole message to whoever maintains the script."
             )
         self.transport = t
         self.chan = t.open_session()
@@ -441,7 +459,7 @@ def run_once(creds, semester, courses, args):
     bot = Rumad(list(creds.values()), log_path=args.log, verbose=args.verbose)
     try:
         print(f"Connecting to {HOST}...")
-        bot.connect()
+        bot.connect(creds.get("ssh_password", ""))
         bot.login_to_matricula(creds, semester)
         results = bot.alta(courses)
         bot.logout()
@@ -511,6 +529,16 @@ def main():
         try:
             results = run_once(creds, semester, courses, args)
             break
+        except SSHLoginError as e:
+            # Retrying with the same password won't help: ask for it instead.
+            print(f"\n  Problem: {e}")
+            if not sys.stdin.isatty():
+                print(f"Giving up. Screen snapshots are in {args.log}")
+                sys.exit(1)
+            print("\nLet's try a different SSH password.")
+            creds["ssh_password"] = ask_ssh_password()
+            if os.path.exists(args.creds):
+                save_credentials(creds, args.creds)
         except (EnrollError, paramiko.SSHException, OSError) as e:
             attempt += 1
             print(f"\n  Problem: {e}")

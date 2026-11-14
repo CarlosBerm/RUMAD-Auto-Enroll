@@ -79,6 +79,7 @@ It asks for:
 
 | Field | Example | Notes |
 |---|---|---|
+| SSH password for `estudiante` | | the password PuTTY asks for after `login as: estudiante`. Hidden while typing. Press Enter if there is none |
 | Student ID | `802999999` | 9 digits |
 | Permanent access code | `1234` | hidden while typing |
 | Last 4 of SSN | `1234` | hidden while typing |
@@ -165,7 +166,7 @@ At the end you'll see something like:
 - Run with `-v` to see every key the script sends.
 - **"Semester menu never appeared"**: your login info is probably wrong. Run `--setup` again.
 - **"Personal-info screen never appeared"**: enrollment is probably closed right now, or it isn't your turn yet.
-- **"Could not log in as 'estudiante'"**: the SSH login itself failed, before any of your info was sent. The message lists what the server said for each login method. Run again with `-v`, then send that message and the file `rumad_ssh_debug.log` to whoever maintains the script. Also check whether `ssh estudiante@rumad.uprm.edu` (press Enter at the password prompt) works by hand.
+- **"Could not log in as 'estudiante'"**: the SSH login itself failed, before any of your info was sent. Usually the SSH password is missing or wrong. The script asks you for it again right away (and updates `credentials.json`), or you can run `--setup` again. If you saved credentials with an older version of the script, it asks for the SSH password once and adds it. If the password is definitely right, run again with `-v` and send the message and `rumad_ssh_debug.log` to whoever maintains the script. You can also test the password by hand with `ssh estudiante@rumad.uprm.edu`.
 - **"Incompatible ssh peer (no acceptable host key)"** or **"paramiko … is too new"**: you have a paramiko version that's too new. RUMAD uses an old SSH key type that paramiko 4+ no longer supports. With the venv active, run `pip install -r requirements.txt`. That installs the right version.
 - If RUMAD changes its screens, the script can get stuck. Send `rumad_log.txt` to whoever maintains the script so the screen text it looks for can be updated.
 
