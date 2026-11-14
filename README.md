@@ -1,8 +1,9 @@
 # RUMAD Auto-Enroll (UPRM Matrícula)
 
-A Python script that does your *matrícula* in RUMAD for you. It does the same steps as the PuTTY guide, but without you typing anything:
+A Python script that does your *matrícula* in RUMAD for you. It does the same steps as the PuTTY guide, but you only have to confirm once:
 
 1. It connects to `rumad.uprm.edu` over SSH and logs in as `estudiante`.
+   - **Checkpoint:** once logged in, it shows the semester and courses it's about to try and asks `Proceed with enrollment? (y/n)`. Nothing is entered until you type `y`. `n` logs out without doing anything.
 2. It opens **2. Selección de Secciones (Matrícula)**.
 3. It types your student ID, access code, last 4 of your SSN and date of birth.
 4. It picks the semester.
@@ -77,9 +78,10 @@ python rumad_enroll.py --setup
 ```
 It asks for:
 
+First it asks you to pick a language: `1` = English, `2` = Español. Everything the script prints from then on is in that language. The choice is saved, so it won't ask again.
+
 | Field | Example | Notes |
 |---|---|---|
-| SSH password for `estudiante` | | the password PuTTY asks for after `login as: estudiante`. Hidden while typing. Press Enter if there is none |
 | Student ID | `802999999` | 9 digits |
 | Permanent access code | `1234` | hidden while typing |
 | Last 4 of SSN | `1234` | hidden while typing |
@@ -131,6 +133,15 @@ python rumad_enroll.py
 
 ---
 
+## View your curriculum
+
+```
+python rumad_enroll.py --curriculum
+```
+This logs in, opens **5. Ver otra información → 2. Currículo**, types your saved info, waits for RUMAD to check your curriculum (it can take a minute or two), reads every page, prints your courses (grade, section, session, or "not taken yet") and logs out. It never enrolls anything, so it's a safe way to test your setup before enrollment opens. `--curriculo` works too.
+
+---
+
 ## 3. Start right when your enrollment window opens
 
 Use `--start-at` to make the script wait until your turn. Use `--retries` to keep trying if RUMAD isn't letting people in yet:
@@ -140,6 +151,7 @@ python rumad_enroll.py -s 2 -f courses.txt --start-at "2026-11-20 07:00" --retri
 - The time uses your computer's clock, in 24-hour format.
 - Leave the computer on and awake, with the terminal open.
 - With `--retries 15 --retry-delay 20` it keeps trying for about 5 minutes if the login fails.
+- It still stops at the checkpoint and waits for your `y` after logging in. If you won't be at the computer when it starts, add `-y` to skip the checkpoint.
 
 ---
 
@@ -166,7 +178,7 @@ At the end you'll see something like:
 - Run with `-v` to see every key the script sends.
 - **"Semester menu never appeared"**: your login info is probably wrong. Run `--setup` again.
 - **"Personal-info screen never appeared"**: enrollment is probably closed right now, or it isn't your turn yet.
-- **"Could not log in as 'estudiante'"**: the SSH login itself failed, before any of your info was sent. Usually the SSH password is missing or wrong. The script asks you for it again right away (and updates `credentials.json`), or you can run `--setup` again. If you saved credentials with an older version of the script, it asks for the SSH password once and adds it. If the password is definitely right, run again with `-v` and send the message and `rumad_ssh_debug.log` to whoever maintains the script. You can also test the password by hand with `ssh estudiante@rumad.uprm.edu`.
+- **"Could not log in as 'estudiante'"**: the SSH login itself failed, before any of your info was sent. The message lists what the server said for each login method. Run again with `-v`, then send that message and the file `rumad_ssh_debug.log` to whoever maintains the script. Also check whether `ssh estudiante@rumad.uprm.edu` (press Enter at the password prompt) works by hand.
 - **"Incompatible ssh peer (no acceptable host key)"** or **"paramiko … is too new"**: you have a paramiko version that's too new. RUMAD uses an old SSH key type that paramiko 4+ no longer supports. With the venv active, run `pip install -r requirements.txt`. That installs the right version.
 - If RUMAD changes its screens, the script can get stuck. Send `rumad_log.txt` to whoever maintains the script so the screen text it looks for can be updated.
 
@@ -184,6 +196,9 @@ python rumad_enroll.py --help
 | `--start-at "YYYY-MM-DD HH:MM"` | wait until that time |
 | `--retries N` / `--retry-delay S` | retry if connecting or logging in fails |
 | `--log PATH` | where to save screen snapshots |
+| `-y` / `--yes` | skip the "Proceed with enrollment? (y/n)" checkpoint (it normally asks once, right after logging in) |
+| `--curriculum` | show your curriculum and exit (enrolls nothing) |
+| `--lang en` / `--lang es` | use English or Spanish for this run only (normally it uses the language you picked in `--setup`) |
 | `-v` | print every key sent and save SSH details to `rumad_ssh_debug.log` |
 
 ---
