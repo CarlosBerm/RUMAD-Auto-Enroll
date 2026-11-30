@@ -10,7 +10,7 @@ trying backup sections if the first one doesn't work.
 Usage examples (see README.md for details):
     python rumad_enroll.py --setup                      # save your login info once
     python rumad_enroll.py -s 2 -c INGL3101:010 -c MATE3031:001,002,040
-    python rumad_enroll.py -s 1 -f courses.txt --start-at "2026-11-20 06:59"
+    python rumad_enroll.py -s 1 -f courses.txt --start-at "2026-11-20 06:59" --retries 30
 """
 
 import argparse
@@ -46,143 +46,20 @@ HOST = "rumad.uprm.edu"
 PORT = 22
 LOGIN_USER = "estudiante"
 COLS, ROWS = 80, 24
+# --start-at is read as Puerto Rico time (AST). Puerto Rico has no daylight saving.
+PR_TZ = dt.timezone(dt.timedelta(hours=-4), "AST")
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CREDS = os.path.join(HERE, "credentials.json")
 
 CRED_FIELDS = ("student_id", "access_code", "ssn_last4", "birth_date")
 
 # --------------------------------------------------------------------------- #
-# Language: every message the user sees, in English and Spanish.
+# Language: every message the user sees, in English and Spanish, lives in
+# messages.py (next to this script).
 # --------------------------------------------------------------------------- #
-LANG = "en"  # set in main() from --lang, credentials.json, or by asking
+from messages import MSG  # noqa: E402
 
-MSG = {
-    # semesters
-    "sem1": ("First semester (Aug-Dec)", "Primer semestre (ago-dic)"),
-    "sem2": ("Second semester (Jan-May)", "Segundo semestre (ene-may)"),
-    "sem3": ("First summer / extended summer", "Primer verano / verano extendido"),
-    "sem4": ("Second summer / early admission", "Segundo verano / admisión temprana"),
-    # credentials
-    "only_digits": ("  Only digits please.", "  Solo números, por favor."),
-    "exact_digits": ("  Must be exactly {n} digits.", "  Deben ser exactamente {n} dígitos."),
-    "enter_info": ("\nEnter your RUMAD login info (no spaces, slashes or dashes).",
-                   "\nEntra tu información de RUMAD (sin espacios, barras ni guiones)."),
-    "ask_id": ("Student ID number (ex. 802999999)", "Número de estudiante (ej. 802999999)"),
-    "ask_code": ("Permanent access code (ex. 1234)", "Código de acceso permanente (ej. 1234)"),
-    "ask_ssn": ("Last 4 digits of SSN", "Últimos 4 dígitos del seguro social"),
-    "ask_dob": ("Date of birth MMDDYYYY (ex. 01312005)", "Fecha de nacimiento MMDDAAAA (ej. 01312005)"),
-    "saved": ("Saved login info to {path}", "Información guardada en {path}"),
-    "no_saved": ("No saved login info found at {path}.", "No hay información guardada en {path}."),
-    "save_q": ("Save this info for next semester? [y/N]: ", "¿Guardar esta información para el próximo semestre? [s/N]: "),
-    "creds_missing": ("{path} is missing: {fields}. Run --setup again.",
-                      "A {path} le falta: {fields}. Corre --setup otra vez."),
-    "lang_saved": ("Language saved to {path}", "Idioma guardado en {path}"),
-    # courses
-    "bad_code": ("Bad course code '{code}'. Use 4 letters + 4 digits, ex. HUMA3112.",
-                 "Código de curso inválido '{code}'. Usa 4 letras + 4 números, ej. HUMA3112."),
-    "no_section": ("No section given for {code}. Use ex. {code}:001D (backups: {code}:001D,002D)",
-                   "No diste sección para {code}. Usa ej. {code}:001D (alternas: {code}:001D,002D)"),
-    "enter_courses": ("Enter courses one per line as COURSE:SECTION (backups after commas), blank line to finish.",
-                      "Entra un curso por línea como CURSO:SECCIÓN (alternas después de comas), línea en blanco para terminar."),
-    "course_ex": ("  ex. HUMA3112:001D,002D", "  ej. HUMA3112:001D,002D"),
-    "course_prompt": ("  course> ", "  curso> "),
-    "no_courses": ("No courses given.", "No diste ningún curso."),
-    "sem_prompt": ("Semester number: ", "Número de semestre: "),
-    # connection / RUMAD screens
-    "login_failed": ("Could not log in as 'estudiante' with a blank password.\n"
-                     "    Server version: {version}\n    {details}\n"
-                     "    Please send this whole message to whoever maintains the script.",
-                     "No se pudo entrar como 'estudiante' con contraseña en blanco.\n"
-                     "    Versión del servidor: {version}\n    {details}\n"
-                     "    Envía este mensaje completo a quien mantiene el programa."),
-    "conn_closed": ("RUMAD closed the connection.", "RUMAD cerró la conexión."),
-    "wait_menu": ("  Waiting for main menu...", "  Esperando el menú principal..."),
-    "no_menu": ("Main menu never appeared.", "El menú principal nunca apareció."),
-    "opening": ("  Opening 'Seleccion de Secciones (Matricula)'...", "  Abriendo 'Selección de Secciones (Matrícula)'..."),
-    "not_available": ("RUMAD says Matricula is not available right now "
-                      "('Opcion NO esta disponible por el momento'). Enrollment isn't open yet. Nothing was entered.",
-                      "RUMAD dice que la Matrícula no está disponible ahora "
-                      "('Opcion NO esta disponible por el momento'). La matrícula todavía no ha abierto. No se entró nada."),
-    "no_info_screen": ("Personal-info screen never appeared (enrollment may be closed). Nothing was entered.",
-                       "La pantalla de información personal nunca apareció (la matrícula puede estar cerrada). No se entró nada."),
-    "no_enter_guard": ("Refused to press Enter on the personal-info screen (RUMAD says not to). Stopping.",
-                       "No se oprimió Enter en la pantalla de información personal (RUMAD dice que no). Deteniendo."),
-    "entering_info": ("  Entering personal info...", "  Entrando tu información personal..."),
-    "no_sem_menu": ("Semester menu never appeared - check your login info, or see the log.",
-                    "El menú de semestre nunca apareció - revisa tu información, o mira el log."),
-    "choosing_sem": ("  Choosing semester {n} ({name})...", "  Escogiendo semestre {n} ({name})..."),
-    "no_cmd_menu": ("Command menu (A=Alta...) never appeared after choosing the semester.",
-                    "El menú de comandos (A=Alta...) nunca apareció después de escoger el semestre."),
-    "starting_alta": ("  Starting 'Alta' (enroll)...", "  Comenzando 'Alta' (matricular)..."),
-    "no_alta": ("'Alta' prompt (Abreviatura y numero de curso) never appeared.",
-                "La pantalla de 'Alta' (Abreviatura y número de curso) nunca apareció."),
-    "already": ("  {code}: already in your list - skipping.", "  {code}: ya está en tu lista - saltando."),
-    "trying": ("  {code} section {sec}...", "  {code} sección {sec}..."),
-    "not_accepted": ("course not accepted -> {msg}", "curso no aceptado -> {msg}"),
-    "enrolled_now": ("ENROLLED", "MATRICULADO"),
-    "no_arrow": ("no -> {msg}", "no -> {msg}"),
-    # main flow
-    "waiting_until": ("Waiting until {when} (Ctrl+C to cancel)...", "Esperando hasta {when} (Ctrl+C para cancelar)..."),
-    "left": ("left", "restante"),
-    "checkpoint": ("\n===== CHECKPOINT =====", "\n===== PUNTO DE CONTROL ====="),
-    "logged_in": ("Logged in to {host} successfully. Nothing has been entered yet.",
-                  "Entraste a {host} con éxito. Todavía no se ha entrado nada."),
-    "will_try": ("It will now try to enroll you in semester {n} ({name}):",
-                 "Ahora va a tratar de matricularte en el semestre {n} ({name}):"),
-    "backups": ("  (backups: {secs})", "  (alternas: {secs})"),
-    "plan_line": ("  {code}  section {sec}{backups}", "  {code}  sección {sec}{backups}"),
-    "proceed": ("Proceed with enrollment? (y/n): ", "¿Continuar con la matrícula? (s/n): "),
-    "yes_or_no": ("  Please type y or n.", "  Escribe s o n, por favor."),
-    "connecting": ("Connecting to {host}...", "Conectando a {host}..."),
-    "plan": ("\nPlan:", "\nPlan:"),
-    "plan_sem": ("  Semester {n}: {name}", "  Semestre {n}: {name}"),
-    "plan_course": ("  {code}  sections: {secs}", "  {code}  secciones: {secs}"),
-    "cancelled_cp": ("Cancelled at the checkpoint. Nothing was enrolled.",
-                     "Cancelado en el punto de control. No se matriculó nada."),
-    "problem": ("\n  Problem: {e}", "\n  Problema: {e}"),
-    "giving_up": ("Giving up. Screen snapshots are in {log}", "Me rindo. Las capturas de pantalla están en {log}"),
-    "retrying": ("  Retrying in {s}s ({a}/{r})...", "  Intentando otra vez en {s}s ({a}/{r})..."),
-    "result": ("\n===== RESULT =====", "\n===== RESULTADO ====="),
-    "st_ENROLLED": ("ENROLLED", "MATRICULADO"),
-    "st_ALREADY": ("ALREADY ENROLLED", "YA MATRICULADO"),
-    "st_FAILED": ("FAILED", "NO SE PUDO"),
-    "st_NOT TRIED": ("NOT TRIED", "NO SE INTENTÓ"),
-    "section_word": (" section {sec}", " sección {sec}"),
-    "snapshots": ("\nScreen snapshots saved to {log}", "\nCapturas de pantalla guardadas en {log}"),
-    "double_check": ("Always double-check your schedule in RUMAD / the student portal.",
-                     "Siempre verifica tu horario en RUMAD / el portal estudiantil."),
-    # curriculum
-    "opening_info": ("  Opening 'Ver otra informacion'...", "  Abriendo 'Ver otra información'..."),
-    "no_info_menu": ("'Ver otra informacion' menu never appeared.", "El menú 'Ver otra información' nunca apareció."),
-    "opening_curr": ("  Opening 'Curriculo'...", "  Abriendo 'Currículo'..."),
-    "curr_wait": ("  Checking your curriculum (RUMAD can take a minute or two, please wait)...",
-                  "  Cotejando tu currículo (RUMAD puede tardar un minuto o dos, espera)..."),
-    "still_waiting": ("    still waiting ({s}s)...", "    todavía esperando ({s}s)..."),
-    "curr_timeout": ("The curriculum never appeared after 5 minutes.",
-                     "El currículo nunca apareció después de 5 minutos."),
-    "info_rejected": ("RUMAD didn't accept the personal info (still on the form). Check your info with --setup.",
-                      "RUMAD no aceptó la información personal (sigue en el formulario). Revisa tu información con --setup."),
-    "page_read": ("  Read page {n}.", "  Página {n} leída."),
-    "curr_title": ("\n===== CURRICULUM (unofficial) =====", "\n===== CURRÍCULO (no oficial) ====="),
-    "curr_empty": ("  No courses found on the curriculum pages. See the log.",
-                   "  No se encontraron cursos en las páginas del currículo. Mira el log."),
-    "curr_sem1": ("    First semester:", "    Primer semestre:"),
-    "curr_sem2": ("    Second semester:", "    Segundo semestre:"),
-    "curr_taken": ("sec {sec}  grade {grade}  ({session})", "sec {sec}  nota {grade}  ({session})"),
-    "curr_pending": ("not taken yet", "no tomado todavía"),
-    "curr_legend": ("\n  Marks:", "\n  Marcas:"),
-    "mark_^": ("Specialty course", "Curso de especialidad"),
-    "mark_@": ("Professional elective", "Electiva profesional"),
-    "mark_?": ("Recommended elective", "Electiva recomendada"),
-    "mark_+": ("Free elective", "Electiva libre"),
-    "mark_%": ("Physical education", "Educación física"),
-    "mark_/": ("Language elective", "Electiva de idiomas"),
-    "mark_!": ("Natural sciences", "Ciencias naturales"),
-    "mark_&": ("Socio-humanistic", "Socio-humanísticas"),
-    "curr_failed": ("Couldn't read your curriculum. Screen snapshots are in {log}",
-                    "No se pudo leer tu currículo. Las capturas de pantalla están en {log}"),
-    "cancelled": ("\nCancelled.", "\nCancelado."),
-}
+LANG = "en"  # set in main() from --lang, credentials.json, or by asking
 
 
 def t(key, **kw):
@@ -247,6 +124,11 @@ class EnrollError(Exception):
 
 class UserCancelled(Exception):
     """The user answered "no" at the checkpoint."""
+
+
+# What a dropped or refused connection can raise. paramiko sometimes lets a bare
+# EOFError through when the server hangs up during the handshake.
+CONNECTION_ERRORS = (EnrollError, paramiko.SSHException, OSError, EOFError)
 
 
 # --------------------------------------------------------------------------- #
@@ -326,7 +208,7 @@ def parse_course(spec):
 
 def read_courses_file(path):
     courses = []
-    with open(path) as f:
+    with open(path, encoding="utf-8-sig") as f:
         for line in f:
             c = parse_course(line.split("#", 1)[0])
             if c:
@@ -351,6 +233,7 @@ class Rumad:
     def connect(self):
         sock = socket.create_connection((HOST, PORT), timeout=20)
         tr = paramiko.Transport(sock)
+        self.transport = tr  # set right away so close() cleans up failed attempts too
         tr.start_client(timeout=20)
         # RUMAD's "password" is blank. Send it as the very first auth request:
         # RUMAD's OpenVMS server hangs up if we probe with "none" first (that
@@ -380,8 +263,7 @@ class Rumad:
         if not tr.is_authenticated():
             details = "\n    ".join(notes)
             raise EnrollError(t("login_failed", version=tr.remote_version, details=details))
-        self.transport = tr
-        self.chan = tr.open_session()
+        self.chan = tr.open_session(timeout=20)
         self.chan.get_pty(term="xterm", width=COLS, height=ROWS)
         self.chan.invoke_shell()
         self.chan.settimeout(0.0)
@@ -450,13 +332,13 @@ class Rumad:
         """The personal-info screen, where pressing Enter is forbidden."""
         return re.search(r"NO\s+OPRIMIR\s+TECLA", self.ntext()) is not None
 
-    def send(self, keys, note=""):
+    def send(self, keys, note="", secret=False):
         if ("\r" in keys or "\n" in keys) and self.on_info_screen():
             raise EnrollError(t("no_enter_guard"))
         if self.verbose:
-            shown = self.mask(keys)
+            shown = "*" * len(keys) if secret else self.mask(keys)
             print(f"    > send {shown!r} {note}")
-        self.chan.send(keys)
+        self.chan.sendall(keys)
         time.sleep(0.15)
 
     def mask(self, text):
@@ -479,18 +361,19 @@ class Rumad:
         self.dump(f"ERROR: {msg}")
         raise EnrollError(msg)
 
-    def key_then_maybe_enter(self, key, expect, timeout=4):
+    def key_then_maybe_enter(self, key, expect, timeout=8):
         """Press a menu key. If the next screen doesn't show up, press Enter too."""
         self.send(key)
         if self.wait_for(*expect, timeout=timeout):
             return True
         self.send("\r", "(Enter)")
-        return self.wait_for(*expect, timeout=timeout + 6) is not None
+        return self.wait_for(*expect, timeout=timeout + 20) is not None
 
     # ---- the enrollment flow ----------------------------------------------
     def wait_main_menu(self):
         print(t("wait_menu"))
-        if not self.wait_for(r"OPCION DESEADA", r"MENU PRINCIPAL", timeout=30):
+        # Wait for the prompt, which is drawn after the menu: typing earlier is risky.
+        if not self.wait_for(r"OPCION DESEADA", timeout=30):
             self.fail(t("no_menu"))
         self.dump("main menu")
 
@@ -499,7 +382,7 @@ class Rumad:
         # Careful: the main menu itself says "Modificar Codigo de Acceso Permanente",
         # so "ACCESO PERMANENTE" only counts once the main menu is gone. Typing
         # personal info into a menu would pick random menu options.
-        end = time.time() + 20
+        end = time.time() + 30
         while True:
             screen = self.ntext()
             if closed_pattern and re.search(closed_pattern, screen):
@@ -521,7 +404,7 @@ class Rumad:
         # the fields advance on their own, so we only ever type digits here.
         for field in CRED_FIELDS:
             for ch in creds[field]:
-                self.send(ch)
+                self.send(ch, secret=True)
             time.sleep(0.4)
             self._pump(0.3)
 
@@ -533,7 +416,7 @@ class Rumad:
         self.wait_info_screen(closed_pattern=r"NO\s+ESTA\s+DISPONIBLE")
         self.enter_personal_info(creds)
 
-        if not self.wait_for(r"INDIQUE SEMESTRE", r"1\s*=\s*1ER SEM", timeout=30):
+        if not self.wait_for(r"INDIQUE SEMESTRE", r"1\s*=\s*1ER SEM", timeout=45):
             self.fail(t("no_sem_menu"))
         self.dump("semester menu")
 
@@ -557,6 +440,51 @@ class Rumad:
                 return True
         return False
 
+    def wait_enrolled(self, code, section, quiet=3.0, max_wait=30):
+        """After sending a section: wait until it shows in the list or RUMAD goes quiet."""
+        start = last = time.time()
+        while time.time() - start < max_wait:
+            if self._pump(0.2):
+                last = time.time()
+            elif self.is_enrolled(code, section) or time.time() - last >= quiet:
+                break
+        return self.is_enrolled(code, section)
+
+    # Messages that clearly mean "this won't work" - no point repeating the same try.
+    EXPECTED_REJECTION = re.compile(
+        r"CERRAD|LLEN[AO]|CUPO|NO\s+EXISTE|INVALID|INCORRECT|CONFLICT|NO\s+GRADO|"
+        r"YA\s+(ESTA\s+)?MATRICULAD|DUPLICAD|REQUISITO|RESTRING|EXCEDE|NO\s+CUMPLE|NO\s+PERMITID")
+
+    def expected_rejection(self, msg):
+        return self.EXPECTED_REJECTION.search(norm(msg)) is not None
+
+    def try_section(self, code, sec):
+        """One Alta try. Returns ("ENROLLED"|"FAILED"|"BAD_COURSE", RUMAD's message)."""
+        print(t("trying", code=code, sec=sec), end=" ", flush=True)
+        if not re.search(r"ABREVIATURA", self.ntext()):
+            self.wait_for(r"ABREVIATURA", timeout=10)
+        self.send(code + "\r")
+        if not self.wait_for(r"SECCI.N SELECCIONADA", timeout=20):
+            msg = self.bottom_message()
+            print(t("not_accepted", msg=msg))
+            self.dump(f"{code} not accepted")
+            return "BAD_COURSE", msg
+
+        self.send(sec + "\r")
+        if self.wait_enrolled(code, sec):
+            print(t("enrolled_now"))
+            self.dump(f"{code} {sec} enrolled")
+            return "ENROLLED", None
+
+        msg = self.bottom_message()
+        print(t("no_arrow", msg=msg))
+        self.dump(f"{code} {sec} failed")
+        # If RUMAD is still asking for a section, go back to the course prompt.
+        if re.search(r"SECCI.N SELECCIONADA", self.ntext()):
+            self.send("CAN\r", "(back)")
+            self.wait_for(r"ABREVIATURA", timeout=10)
+        return "FAILED", msg
+
     def bottom_message(self):
         """The last few non-empty lines - where RUMAD shows messages and prompts."""
         lines = [l.strip() for l in self.screen.display
@@ -576,42 +504,46 @@ class Rumad:
                 results[code] = ("ALREADY", None)
                 continue
 
-            done = False
-            for sec in sections:
-                print(t("trying", code=code, sec=sec), end=" ", flush=True)
-                if not re.search(r"ABREVIATURA", self.ntext()):
-                    self.wait_for(r"ABREVIATURA", timeout=10)
-                self.send(code + "\r")
-                if not self.wait_for(r"SECCI.N SELECCIONADA", timeout=10):
-                    msg = self.bottom_message()
-                    print(t("not_accepted", msg=msg))
-                    self.dump(f"{code} not accepted")
-                    results[code] = ("FAILED", msg)
+            for i, sec in enumerate(sections):
+                # A slow server may have accepted an earlier section after we gave up on it.
+                late = next((s for s in sections[:i] if self.is_enrolled(code, s)), None)
+                if late:
+                    print(f"  {code} {late}: {t('enrolled_now')}")
+                    results[code] = ("ENROLLED", late)
+                    break
+                for attempt in (1, 2):
+                    status, msg = self.try_section(code, sec)
+                    if status != "FAILED" and status != "BAD_COURSE":
+                        break
+                    if self.is_enrolled(code, sec):  # accepted after all, just slowly
+                        print(f"  {code} {sec}: {t('enrolled_now')}")
+                        status = "ENROLLED"
+                        break
+                    if attempt == 2 or self.expected_rejection(msg):
+                        break
+                    # Unclear error (busy, timeout, garbled screen): same section once more.
+                    print(t("retry_same", sec=sec))
+                    time.sleep(3)
+                if status == "ENROLLED":
+                    results[code] = ("ENROLLED", sec)
+                    break
+                results[code] = ("FAILED", msg)
+                if status == "BAD_COURSE":
                     break  # course itself is the problem; no point trying other sections
 
-                self.send(sec + "\r")
-                self.settle(quiet=1.5)
-                if self.is_enrolled(code, sec):
-                    print(t("enrolled_now"))
-                    self.dump(f"{code} {sec} enrolled")
-                    results[code] = ("ENROLLED", sec)
-                    done = True
-                    break
+        # Last look at the list, in case something marked FAILED did go through.
+        for code, sections in courses:
+            if results.get(code, ("",))[0] == "FAILED":
+                late = next((s for s in sections if self.is_enrolled(code, s)), None)
+                if late:
+                    results[code] = ("ENROLLED", late)
 
-                msg = self.bottom_message()
-                print(t("no_arrow", msg=msg))
-                self.dump(f"{code} {sec} failed")
-                results[code] = ("FAILED", msg)
-                # If RUMAD is still asking for a section, go back to the course prompt.
-                if re.search(r"SECCI.N SELECCIONADA", self.ntext()):
-                    self.send("CAN\r", "(back)")
-                    self.wait_for(r"ABREVIATURA", timeout=10)
-            if not done and code not in results:
-                results[code] = ("FAILED", self.bottom_message())
-
-        self.send("FIN\r", "(finish Alta)")
-        self.wait_for(r"A\s*=\s*ALTA", r"INDIQUE\s*:", timeout=10)
-        self.dump("after FIN")
+        try:
+            self.send("FIN\r", "(finish Alta)")
+            self.wait_for(r"A\s*=\s*ALTA", r"INDIQUE\s*:", timeout=10)
+            self.dump("after FIN")
+        except CONNECTION_ERRORS as e:
+            print(t("problem", e=e))  # still report what was enrolled
         return results
 
     # ---- curriculum (Ver otra informacion -> Curriculo) ---------------------
@@ -708,7 +640,7 @@ class Rumad:
                 if self.wait_for(r"MENU PRINCIPAL", timeout=10):
                     self.send("0")
                     self.settle(quiet=1, max_wait=4)
-        except EnrollError:
+        except CONNECTION_ERRORS:
             pass  # server already closed - that's fine
 
     def logout(self):
@@ -722,18 +654,32 @@ class Rumad:
             if re.search(r"OPCION DESEADA", self.ntext()):
                 self.send("0\r")
                 self.settle(quiet=1, max_wait=4)
-        except EnrollError:
+        except CONNECTION_ERRORS:
             pass  # server already closed - that's fine
 
 
 # --------------------------------------------------------------------------- #
 # Main
 # --------------------------------------------------------------------------- #
-def wait_until(when):
-    target = dt.datetime.strptime(when, "%Y-%m-%d %H:%M")
-    print(t("waiting_until", when=f"{target:%Y-%m-%d %H:%M}"))
+def parse_start_at(value):
+    """'2026-11-30 07:00', Puerto Rico time -> timezone-aware datetime."""
+    try:
+        when = dt.datetime.strptime(value.strip(), "%Y-%m-%d %H:%M")
+    except ValueError:
+        raise SystemExit(t("bad_start_at", value=value))
+    return when.replace(tzinfo=PR_TZ)
+
+
+def describe_time(target):
+    """The start time in Puerto Rico and on this computer's clock."""
+    return t("start_time", pr=f"{target.astimezone(PR_TZ):%Y-%m-%d %H:%M}",
+             local=f"{target.astimezone():%Y-%m-%d %H:%M %Z}")
+
+
+def wait_until(target):
+    print(t("waiting_until", when=describe_time(target)))
     while True:
-        left = (target - dt.datetime.now()).total_seconds()
+        left = (target - dt.datetime.now(dt.timezone.utc)).total_seconds()
         if left <= 0:
             return
         print(f"\r  {int(left // 3600):02d}:{int(left % 3600 // 60):02d}:{int(left % 60):02d} {t('left')}   ",
@@ -741,14 +687,22 @@ def wait_until(when):
         time.sleep(min(left, 1))
 
 
-def confirm_checkpoint(semester, courses):
-    """Logged in, nothing sent yet: show the plan and ask before enrolling."""
+def confirm_checkpoint(semester, courses, start=None):
+    """Nothing sent yet: show the plan and ask before enrolling.
+
+    Without a start time this runs right after logging in. With one it runs
+    before the wait, so nobody has to be at the computer when it starts.
+    """
     print(t("checkpoint"))
-    print(t("logged_in", host=HOST))
+    print(t("not_connected") if start else t("logged_in", host=HOST))
     print(t("will_try", n=semester, name=semesters()[semester]))
     for code, secs in courses:
         backups = t("backups", secs=", ".join(secs[1:])) if len(secs) > 1 else ""
         print(t("plan_line", code=code, sec=secs[0], backups=backups))
+    if start:
+        print(t("starts_at", when=describe_time(start)))
+        if start <= dt.datetime.now(dt.timezone.utc):
+            print(t("start_passed"))
     while True:
         try:
             answer = input(t("proceed"))
@@ -837,14 +791,15 @@ def main():
     ap.add_argument("-f", "--file", help="text file with one course per line (see courses.example.txt)")
     ap.add_argument("--creds", default=DEFAULT_CREDS, help="path to credentials file")
     ap.add_argument("--setup", action="store_true", help="enter and save your login info, then exit")
-    ap.add_argument("--start-at", metavar='"YYYY-MM-DD HH:MM"', help="wait until this time before starting")
+    ap.add_argument("--start-at", metavar='"YYYY-MM-DD HH:MM"',
+                    help="wait until this Puerto Rico time (AST, 24-hour) before starting")
     ap.add_argument("--retries", type=int, default=0,
                     help="if the connection/login fails, retry this many times (useful right when enrollment opens)")
     ap.add_argument("--retry-delay", type=int, default=20, help="seconds between retries (default 20)")
     ap.add_argument("--log", default=os.path.join(HERE, "rumad_log.txt"),
                     help="file to save screen snapshots (personal info is masked)")
     ap.add_argument("-y", "--yes", action="store_true",
-                    help="skip the 'Proceed with enrollment? (y/n)' checkpoint after logging in")
+                    help="skip the 'Proceed with enrollment? (y/n)' checkpoint")
     ap.add_argument("--curriculum", "--curriculo", action="store_true",
                     help="log in, show your curriculum (Ver otra informacion -> Curriculo) and exit. Enrolls nothing")
     ap.add_argument("--lang", choices=["en", "es"],
@@ -876,13 +831,16 @@ def main():
         creds = load_credentials(args.creds)
         try:
             rows = run_curriculum(creds, args)
-        except (EnrollError, paramiko.SSHException, OSError) as e:
+        except CONNECTION_ERRORS as e:
             print(t("problem", e=e))
             print(t("curr_failed", log=args.log))
             sys.exit(1)
         print_curriculum(rows)
         print(t("snapshots", log=args.log))
         return
+
+    # Check the start time before asking anything else.
+    start = parse_start_at(args.start_at) if args.start_at else None
 
     # Courses: from flags, file, or ask.
     courses = [parse_course(c) for c in args.course]
@@ -913,8 +871,14 @@ def main():
     for code, secs in courses:
         print(t("plan_course", code=code, secs=", ".join(secs)))
 
-    if args.start_at:
-        wait_until(args.start_at)
+    if start:
+        # Confirm now: at the start time there may be nobody at the keyboard.
+        if not args.yes:
+            if not confirm_checkpoint(semester, courses, start):
+                print(t("cancelled_cp"))
+                return
+            args.yes = True
+        wait_until(start)
         print()
 
     attempt = 0
@@ -925,7 +889,7 @@ def main():
         except UserCancelled:
             print(t("cancelled_cp"))
             return
-        except (EnrollError, paramiko.SSHException, OSError) as e:
+        except CONNECTION_ERRORS as e:
             attempt += 1
             print(t("problem", e=e))
             if attempt > args.retries:

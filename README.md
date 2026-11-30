@@ -3,7 +3,7 @@
 A Python script that does your *matrícula* in RUMAD for you. It does the same steps as the PuTTY guide, but you only have to confirm once:
 
 1. It connects to `rumad.uprm.edu` over SSH and logs in as `estudiante`.
-   - **Checkpoint:** once logged in, it shows the semester and courses it's about to try and asks `Proceed with enrollment? (y/n)`. Nothing is entered until you type `y`. `n` logs out without doing anything.
+   - **Checkpoint:** it shows the semester and courses it's about to try and asks `Proceed with enrollment? (y/n)`. Nothing is entered until you type `y`. `n` stops without enrolling. Normally this happens right after logging in; with `--start-at` it happens **before** the wait.
 2. It opens **2. Selección de Secciones (Matrícula)**.
 3. It types your student ID, access code, last 4 of your SSN and date of birth.
 4. It picks the semester.
@@ -146,12 +146,12 @@ This logs in, opens **5. Ver otra información → 2. Currículo**, types your s
 
 Use `--start-at` to make the script wait until your turn. Use `--retries` to keep trying if RUMAD isn't letting people in yet:
 ```
-python rumad_enroll.py -s 2 -f courses.txt --start-at "2026-11-20 07:00" --retries 15 --retry-delay 20
+python rumad_enroll.py -s 2 -f courses.txt --start-at "2026-11-20 07:00" --retries 30 --retry-delay 10
 ```
-- The time uses your computer's clock, in 24-hour format.
-- Leave the computer on and awake, with the terminal open.
-- With `--retries 15 --retry-delay 20` it keeps trying for about 5 minutes if the login fails.
-- It still stops at the checkpoint and waits for your `y` after logging in. If you won't be at the computer when it starts, add `-y` to skip the checkpoint.
+- The time is **Puerto Rico time (AST)** in 24-hour format, wherever your computer is. The script also shows it converted to your computer's time, so you can check it. Your computer's clock should be set automatically.
+- It asks the checkpoint question **first**. Type `y`, and it waits, then enrolls without asking again.
+- Leave the computer on and awake, with the terminal open and the lid open. On a Mac, put `caffeinate -is` before the command to stop it from sleeping (keep it plugged in).
+- With `--retries 30 --retry-delay 10` it keeps trying for at least 5 minutes if RUMAD isn't open yet or the connection fails. Without `--retries` it gives up on the first failure.
 
 ---
 
@@ -193,10 +193,10 @@ python rumad_enroll.py --help
 | `-f FILE` | read courses from a file |
 | `--setup` | save login info and exit |
 | `--creds PATH` | use a different credentials file (handy if two people share a computer) |
-| `--start-at "YYYY-MM-DD HH:MM"` | wait until that time |
-| `--retries N` / `--retry-delay S` | retry if connecting or logging in fails |
+| `--start-at "YYYY-MM-DD HH:MM"` | wait until that Puerto Rico time |
+| `--retries N` / `--retry-delay S` | retry if the connection or any RUMAD step fails |
 | `--log PATH` | where to save screen snapshots |
-| `-y` / `--yes` | skip the "Proceed with enrollment? (y/n)" checkpoint (it normally asks once, right after logging in) |
+| `-y` / `--yes` | skip the "Proceed with enrollment? (y/n)" checkpoint (it normally asks once: right after logging in, or before waiting when you use `--start-at`) |
 | `--curriculum` | show your curriculum and exit (enrolls nothing) |
 | `--lang en` / `--lang es` | use English or Spanish for this run only (normally it uses the language you picked in `--setup`) |
 | `-v` | print every key sent and save SSH details to `rumad_ssh_debug.log` |
