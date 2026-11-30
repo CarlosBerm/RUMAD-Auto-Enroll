@@ -15,6 +15,24 @@ You set up your login info **once**. Every semester after that, you only change 
 
 ---
 
+## Why use this instead of PuTTY?
+
+PuTTY works fine, and the script does the same steps you'd do by hand. The difference is what happens when your enrollment window opens and everyone is trying to get the same sections.
+
+- **It's faster when it counts.** Popular sections can fill up in the first minutes. By hand, you're typing your ID, access code, SSN digits, birth date, semester and every course and section while the clock runs. The script types all of it in seconds, the moment RUMAD lets you in.
+- **It starts on time by itself.** With `--start-at`, it waits until your turn (in Puerto Rico time, even if your computer is somewhere else) and starts right then. You don't have to sit there refreshing.
+- **It keeps trying for you.** If RUMAD says it isn't your turn yet, or the connection drops, `--retries` reconnects and tries again instead of you logging back in over and over.
+- **Backup sections are automatic.** If a section is closed or full, it moves on to the next one you listed right away. You don't have to look up another section number under pressure.
+- **Fewer mistakes.** In RUMAD, pressing Enter in the wrong place (like on the personal-info screen, or after a menu key) can send you to the wrong screen. The script knows which screens need Enter and which don't. It also logs out properly with `S` and `0` instead of just closing the window.
+- **No PuTTY needed.** PuTTY is mainly a Windows program. The script makes the SSH connection itself, so it works the same on Mac and Windows.
+- **You see exactly what happened.** At the end you get a clear list of what got enrolled and what failed (with RUMAD's message), plus a log of every screen in `rumad_log.txt` if you need to check something.
+- **You can test it before enrollment opens.** `--curriculum` logs in and shows your curriculum without enrolling anything, so you know your login info works before the day that matters.
+- **You're still in control.** It shows you the semester and courses and asks `Proceed with enrollment? (y/n)` before it enters anything.
+
+**When to use PuTTY instead:** the script only does **Alta** (enroll). For **Baja** (drop) or **Cambio** (change section), use PuTTY as shown in the guide. And if something looks off, you can always log in with PuTTY to check or fix things by hand.
+
+---
+
 ## 0. Get the code onto your computer
 
 You need **Git** and **Python 3**:
