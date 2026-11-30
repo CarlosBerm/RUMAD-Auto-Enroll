@@ -42,7 +42,19 @@ MSG = {
                      "No se pudo entrar como 'estudiante' con contraseña en blanco.\n"
                      "    Versión del servidor: {version}\n    {details}\n"
                      "    Envía este mensaje completo a quien mantiene el programa."),
-    "conn_closed": ("RUMAD closed the connection.", "RUMAD cerró la conexión."),
+    "conn_closed": ("RUMAD closed the connection. Last thing on screen:\n{screen}",
+                    "RUMAD cerró la conexión. Lo último en pantalla:\n{screen}"),
+    "too_early": ("RUMAD says it isn't your turn yet ('Estudiante adelantado al DIA o la HORA asignada').\n"
+                  "  Your turn: {when} Puerto Rico time ({local} on this computer). Nothing was enrolled.\n"
+                  "  Run it again with:  --start-at \"{arg}\"",
+                  "RUMAD dice que todavía no es tu turno ('Estudiante adelantado al DIA o la HORA asignada').\n"
+                  "  Tu turno: {when} hora de Puerto Rico ({local} en esta computadora). No se matriculó nada.\n"
+                  "  Córrelo otra vez con:  --start-at \"{arg}\""),
+    "logged_out": ("  Logged out of RUMAD properly (S / 0).", "  Saliste de RUMAD correctamente (S / 0)."),
+    "forced_out": ("  Couldn't reach RUMAD's exit menu, so the connection was closed instead. "
+                   "Your enrollment is not affected.",
+                   "  No se llegó al menú de salida de RUMAD, así que se cerró la conexión. "
+                   "Tu matrícula no se afecta."),
     "wait_menu": ("  Waiting for main menu...", "  Esperando el menú principal..."),
     "no_menu": ("Main menu never appeared.", "El menú principal nunca apareció."),
     "opening": ("  Opening 'Seleccion de Secciones (Matricula)'...", "  Abriendo 'Selección de Secciones (Matrícula)'..."),
@@ -64,10 +76,18 @@ MSG = {
     "no_alta": ("'Alta' prompt (Abreviatura y numero de curso) never appeared.",
                 "La pantalla de 'Alta' (Abreviatura y número de curso) nunca apareció."),
     "already": ("  {code}: already in your list - skipping.", "  {code}: ya está en tu lista - saltando."),
-    "trying": ("  {code} section {sec}...", "  {code} sección {sec}..."),
+    "trying": ("    section {sec}...", "    sección {sec}..."),
     "not_accepted": ("course not accepted -> {msg}", "curso no aceptado -> {msg}"),
     "enrolled_now": ("ENROLLED", "MATRICULADO"),
     "no_arrow": ("no -> {msg}", "no -> {msg}"),
+    "trying_course": ("  {code}...", "  {code}..."),
+    "retry_same_course": ("    Unclear error, trying {code} once more...",
+                          "    Error no claro, tratando {code} una vez más..."),
+    "sec_unavailable": ("    section {sec}: not in RUMAD's open-section list, skipping",
+                        "    sección {sec}: no está en la lista de secciones disponibles, saltando"),
+    "open_list": ("open sections: {secs}", "secciones disponibles: {secs}"),
+    "lost_alta": ("Lost track of the Alta screen. Stopping so nothing is typed in the wrong place.",
+                  "Se perdió la pantalla de Alta. Deteniendo para no escribir en el lugar equivocado."),
     "retry_same": ("    Unclear error, trying section {sec} once more...",
                    "    Error no claro, tratando la sección {sec} una vez más..."),
     # main flow

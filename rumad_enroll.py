@@ -122,6 +122,27 @@ class EnrollError(Exception):
     pass
 
 
+class TooEarly(Exception):
+    """RUMAD said the student's enrollment turn hasn't started. Retrying won't help."""
+
+    def __init__(self, when):
+        super().__init__(when)
+        self.when = when  # aware datetime in Puerto Rico time, or None if unreadable
+
+
+SPANISH_MONTHS = ("ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC")
+
+
+def turn_time(screen):
+    """'... ADELANTADO AL DIA O LA HORA ASIGNADA 30/NOV/2026 11:30 AM' -> datetime (AST)."""
+    m = re.search(r"ADELANTADO.*?(\d{1,2})/([A-Z]{3})/(\d{4})\s+(\d{1,2}):(\d{2})\s*([AP])", screen, re.S)
+    if not m or m.group(2) not in SPANISH_MONTHS:
+        return None
+    day, mon, year, hour, minute, ampm = m.groups()
+    hour = int(hour) % 12 + (12 if ampm == "P" else 0)
+    return dt.datetime(int(year), SPANISH_MONTHS.index(mon) + 1, int(day), hour, int(minute), tzinfo=PR_TZ)
+
+
 class UserCancelled(Exception):
     """The user answered "no" at the checkpoint."""
 
@@ -228,6 +249,7 @@ class Rumad:
         self.verbose = verbose
         self.transport = None
         self.chan = None
+        self.turn_msg = None  # RUMAD's "not your turn yet" text, if it ever showed up
 
     # ---- connection -------------------------------------------------------
     def connect(self):
@@ -294,11 +316,30 @@ class Rumad:
                     text = data.decode("latin-1")  # RUMAD (OpenVMS) sends Ó as one Latin-1 byte
                 self.stream.feed(text)
                 got = True
+                self.watch_for_turn_msg(text)
             elif self.chan.exit_status_ready() or self.chan.closed:
-                raise EnrollError(t("conn_closed"))
+                # Keep RUMAD's goodbye message: it says why it hung up.
+                self.dump("CONNECTION CLOSED - last screen")
+                if self.turn_msg:
+                    raise TooEarly(turn_time(self.turn_msg))
+                lines = [l.strip() for l in self.mask(self.text()).splitlines() if l.strip()]
+                raise EnrollError(t("conn_closed", screen="\n".join("      " + l for l in lines[-6:])))
             else:
                 time.sleep(0.05)
         return got
+
+    def watch_for_turn_msg(self, raw):
+        """RUMAD shows "Estudiante adelantado al DIA o la HORA asignada <date> <time>",
+        then clears the screen and logs you out, sometimes in the same burst of data.
+        So look at the raw data too, not just the final screen, and remember it."""
+        if self.turn_msg:
+            return
+        plain = norm(re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b.", " ", raw))
+        for candidate in (plain, self.ntext()):
+            if re.search(r"ADELANTADO", candidate):
+                self.turn_msg = candidate
+                self.dump("NOT YOUR TURN YET (adelantado)")
+                return
 
     def text(self):
         return "\n".join(line.rstrip() for line in self.screen.display)
@@ -361,13 +402,10 @@ class Rumad:
         self.dump(f"ERROR: {msg}")
         raise EnrollError(msg)
 
-    def key_then_maybe_enter(self, key, expect, timeout=8):
-        """Press a menu key. If the next screen doesn't show up, press Enter too."""
+    def press_key(self, key, expect, timeout=30):
+        """Press a menu key and wait for the next screen. RUMAD menus never need Enter."""
         self.send(key)
-        if self.wait_for(*expect, timeout=timeout):
-            return True
-        self.send("\r", "(Enter)")
-        return self.wait_for(*expect, timeout=timeout + 20) is not None
+        return self.wait_for(*expect, timeout=timeout) is not None
 
     # ---- the enrollment flow ----------------------------------------------
     def wait_main_menu(self):
@@ -420,8 +458,9 @@ class Rumad:
             self.fail(t("no_sem_menu"))
         self.dump("semester menu")
 
+        self.semester = semester
         print(t("choosing_sem", n=semester, name=semesters()[semester]))
-        if not self.key_then_maybe_enter(semester, [r"A\s*=\s*ALTA", r"INDIQUE\s*:"]):
+        if not self.press_key(semester, [r"A\s*=\s*ALTA", r"INDIQUE\s*:"]):
             self.fail(t("no_cmd_menu"))
         self.dump("command menu")
 
@@ -458,42 +497,123 @@ class Rumad:
     def expected_rejection(self, msg):
         return self.EXPECTED_REJECTION.search(norm(msg)) is not None
 
-    def try_section(self, code, sec):
-        """One Alta try. Returns ("ENROLLED"|"FAILED"|"BAD_COURSE", RUMAD's message)."""
-        print(t("trying", code=code, sec=sec), end=" ", flush=True)
-        if not re.search(r"ABREVIATURA", self.ntext()):
-            self.wait_for(r"ABREVIATURA", timeout=10)
-        self.send(code + "\r")
-        if not self.wait_for(r"SECCI.N SELECCIONADA", timeout=20):
-            msg = self.bottom_message()
-            print(t("not_accepted", msg=msg))
-            self.dump(f"{code} not accepted")
-            return "BAD_COURSE", msg
+    def prompt_area(self):
+        """The bottom of the screen, where RUMAD shows the current prompt."""
+        return norm("\n".join(self.screen.display[-6:]))
 
-        self.send(sec + "\r")
-        if self.wait_enrolled(code, sec):
-            print(t("enrolled_now"))
-            self.dump(f"{code} {sec} enrolled")
-            return "ENROLLED", None
+    def at_course_prompt(self):
+        area = self.prompt_area()
+        return "ABREVIATURA" in area and not re.search(r"SECCI.N SELECCIONADA", area)
 
-        msg = self.bottom_message()
-        print(t("no_arrow", msg=msg))
-        self.dump(f"{code} {sec} failed")
-        # If RUMAD is still asking for a section, go back to the course prompt.
-        if re.search(r"SECCI.N SELECCIONADA", self.ntext()):
-            self.send("CAN\r", "(back)")
-            self.wait_for(r"ABREVIATURA", timeout=10)
+    def at_section_prompt(self):
+        return re.search(r"SECCI.N SELECCIONADA", self.prompt_area()) is not None
+
+    def available_sections(self, code):
+        """Sections RUMAD lists under "SECCIONES DISPONIBLES CURSO: ININ 4010", or None."""
+        lines = [norm(l) for l in self.screen.display]
+        for i, line in enumerate(lines):
+            m = re.search(r"SECCIONES\s+DISPONIBLES\s+CURSO:\s*([A-Z]{4})\s*(\d{4})", line)
+            if not m:
+                continue
+            if m.group(1) + m.group(2) != code:
+                return None  # a list for some other course
+            col = line.index("SECCIONES")
+            found = []
+            for nxt in lines[i + 1:]:
+                secs = re.findall(r"\b\d{3}[A-Z]?\b", nxt[col:])
+                if not secs:
+                    break
+                found += secs
+            return found
+        return None
+
+    def to_course_prompt(self, semester):
+        """Get back to "Abreviatura y numero de curso", from wherever Alta left us.
+
+        Never types a course code anywhere else: on the semester menu, the S in a
+        code like FISI3172 means "salir" and logs you out.
+        """
+        for _ in range(4):
+            if self.at_course_prompt():
+                return
+            screen = self.ntext()
+            if self.at_section_prompt():
+                self.send("CAN\r", "(back)")  # CAN can go all the way back to the semester menu
+                self.wait_for(r"ABREVIATURA", r"INDIQUE SEMESTRE", r"A\s*=\s*ALTA", timeout=15)
+            elif re.search(r"INDIQUE SEMESTRE", screen):
+                self.press_key(self.semester, [r"A\s*=\s*ALTA", r"INDIQUE\s*:"])
+            elif re.search(r"A\s*=\s*ALTA", screen):
+                self.press_key("A", [r"ABREVIATURA"])
+            else:
+                self.wait_for(r"ABREVIATURA", r"INDIQUE SEMESTRE", r"A\s*=\s*ALTA", timeout=10)
+        self.fail(t("lost_alta"))
+
+    def enroll_course(self, code, sections):
+        """Alta for one course. Returns ("ENROLLED", section) or ("FAILED", message).
+
+        Sections are tried in order and each one only once (plus one retry on an
+        unclear error), even if RUMAD sends us back to the course prompt in between.
+        """
+        msg = ""
+        queue = list(sections)
+        retried = set()
+        course_tries = 0
+        while queue:
+            self.to_course_prompt(self.semester)
+            print(t("trying_course", code=code), end=" ", flush=True)
+            self.send(code + "\r")
+            if not self.wait_for(r"SECCI.N SELECCIONADA", timeout=20):
+                msg = self.bottom_message()
+                print(t("not_accepted", msg=msg))
+                self.dump(f"{code} not accepted")
+                course_tries += 1
+                if course_tries >= 2 or self.expected_rejection(msg):
+                    return "FAILED", msg
+                print(t("retry_same_course", code=code))
+                time.sleep(3)
+                continue
+            print()
+
+            available = self.available_sections(code)
+            while queue and self.at_section_prompt():
+                sec = queue.pop(0)
+                if available is not None and sec not in available:
+                    print(t("sec_unavailable", code=code, sec=sec))
+                    msg = t("open_list", secs=" ".join(available))
+                    continue
+                print(t("trying", code=code, sec=sec), end=" ", flush=True)
+                self.send(sec + "\r")
+                if self.wait_enrolled(code, sec):
+                    print(t("enrolled_now"))
+                    self.dump(f"{code} {sec} enrolled")
+                    return "ENROLLED", sec
+                self.dump(f"{code} {sec} failed")
+                listed = self.available_sections(code)
+                if listed is not None:
+                    available = listed  # RUMAD answers a bad section with the open ones
+                if available is not None and sec not in available:
+                    msg = t("open_list", secs=" ".join(available))
+                    print(t("no_arrow", msg=msg))
+                    continue
+                msg = self.bottom_message()
+                print(t("no_arrow", msg=msg))
+                if sec not in retried and not self.expected_rejection(msg):
+                    retried.add(sec)
+                    print(t("retry_same", sec=sec))
+                    time.sleep(3)
+                    queue.insert(0, sec)
+            # Left the section prompt: loop back, re-enter the course, go on with the next section.
         return "FAILED", msg
 
     def bottom_message(self):
         """The last few non-empty lines - where RUMAD shows messages and prompts."""
-        lines = [l.strip() for l in self.screen.display
+        lines = [l.strip() for l in self.screen.display[4:]
                  if l.strip() and not re.fullmatch(r"\d{1,2}\.", l.strip())]
         return " | ".join(lines[-3:])
 
     def alta(self, courses):
         print(t("starting_alta"))
-        if not self.key_then_maybe_enter("A", [r"ABREVIATURA"]):
+        if not self.press_key("A", [r"ABREVIATURA"]):
             self.fail(t("no_alta"))
         self.dump("alta prompt")
 
@@ -503,33 +623,7 @@ class Rumad:
                 print(t("already", code=code))
                 results[code] = ("ALREADY", None)
                 continue
-
-            for i, sec in enumerate(sections):
-                # A slow server may have accepted an earlier section after we gave up on it.
-                late = next((s for s in sections[:i] if self.is_enrolled(code, s)), None)
-                if late:
-                    print(f"  {code} {late}: {t('enrolled_now')}")
-                    results[code] = ("ENROLLED", late)
-                    break
-                for attempt in (1, 2):
-                    status, msg = self.try_section(code, sec)
-                    if status != "FAILED" and status != "BAD_COURSE":
-                        break
-                    if self.is_enrolled(code, sec):  # accepted after all, just slowly
-                        print(f"  {code} {sec}: {t('enrolled_now')}")
-                        status = "ENROLLED"
-                        break
-                    if attempt == 2 or self.expected_rejection(msg):
-                        break
-                    # Unclear error (busy, timeout, garbled screen): same section once more.
-                    print(t("retry_same", sec=sec))
-                    time.sleep(3)
-                if status == "ENROLLED":
-                    results[code] = ("ENROLLED", sec)
-                    break
-                results[code] = ("FAILED", msg)
-                if status == "BAD_COURSE":
-                    break  # course itself is the problem; no point trying other sections
+            results[code] = self.enroll_course(code, sections)
 
         # Last look at the list, in case something marked FAILED did go through.
         for code, sections in courses:
@@ -539,8 +633,12 @@ class Rumad:
                     results[code] = ("ENROLLED", late)
 
         try:
-            self.send("FIN\r", "(finish Alta)")
-            self.wait_for(r"A\s*=\s*ALTA", r"INDIQUE\s*:", timeout=10)
+            if self.at_section_prompt():
+                self.send("CAN\r", "(back)")
+                self.wait_for(r"ABREVIATURA", r"INDIQUE SEMESTRE", timeout=15)
+            if self.at_course_prompt():
+                self.send("FIN\r", "(finish Alta)")
+                self.wait_for(r"A\s*=\s*ALTA", r"INDIQUE\s*:", timeout=10)
             self.dump("after FIN")
         except CONNECTION_ERRORS as e:
             print(t("problem", e=e))  # still report what was enrolled
@@ -644,18 +742,27 @@ class Rumad:
             pass  # server already closed - that's fine
 
     def logout(self):
-        """Back out politely, like the guide asks (S = salir, 0 = salir del sistema)."""
+        """Exit the RUMAD way, one menu at a time, never by just dropping the line:
+        command menu (Indique: A=Alta ... S=Salir) -> S, semester menu -> S,
+        main menu -> 0 (Salir del sistema). Returns True if RUMAD logged us out."""
         if self.on_info_screen():
-            return  # typing S/Enter there would go into the form; just disconnect
+            return False  # typing there would go into the form; just disconnect
+        menus = (r"S\s*=\s*SALIR", r"INDIQUE SEMESTRE", r"OPCION DESEADA")
         try:
-            self.key_then_maybe_enter("S", [r"INDIQUE SEMESTRE", r"OPCION DESEADA"], timeout=4)
-            if re.search(r"INDIQUE SEMESTRE", self.ntext()):
-                self.key_then_maybe_enter("S", [r"OPCION DESEADA"], timeout=4)
-            if re.search(r"OPCION DESEADA", self.ntext()):
-                self.send("0\r")
-                self.settle(quiet=1, max_wait=4)
+            for _ in range(5):
+                if not self.wait_for(*menus, timeout=20):
+                    break  # unknown screen: don't type into it
+                screen = self.ntext()
+                self.dump("logout step")
+                self.send("0" if re.search(r"OPCION DESEADA", screen) and
+                          not re.search(r"INDIQUE", screen) else "S", "(exit)")
+                self.settle(quiet=1.5, max_wait=10)
         except CONNECTION_ERRORS:
-            pass  # server already closed - that's fine
+            pass  # RUMAD ended the session: that's the clean exit
+        closed = self.chan.closed or self.chan.exit_status_ready() or "LOGGED OUT" in self.ntext()
+        self.dump("after logout")
+        print(t("logged_out") if closed else t("forced_out"))
+        return closed
 
 
 # --------------------------------------------------------------------------- #
@@ -889,6 +996,14 @@ def main():
         except UserCancelled:
             print(t("cancelled_cp"))
             return
+        except TooEarly as e:
+            if e.when:
+                print("\n" + t("too_early", when=f"{e.when:%Y-%m-%d %I:%M %p}",
+                                local=f"{e.when.astimezone():%I:%M %p %Z}", arg=f"{e.when:%Y-%m-%d %H:%M}"))
+            else:
+                print(t("problem", e=t("conn_closed", screen="")))
+            print(t("snapshots", log=args.log))
+            sys.exit(1)
         except CONNECTION_ERRORS as e:
             attempt += 1
             print(t("problem", e=e))
