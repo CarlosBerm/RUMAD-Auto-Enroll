@@ -14,11 +14,14 @@ Usage examples (see README.md for details):
 """
 
 import argparse
+import base64
 import datetime as dt
 import getpass
+import hashlib
 import json
 import os
 import re
+import shutil
 import socket
 import stat
 import sys
@@ -31,6 +34,9 @@ try:
 except ImportError as e:
     print(f"Missing library / Falta una librería: {e}")
     print(f"Python: {sys.executable}")
+    if getattr(sys, "frozen", False):
+        print("This app was built wrong. Please report it. / La app se construyó mal. Repórtalo.")
+        sys.exit(1)
     print("Did you activate the virtual environment first? / ¿Activaste el ambiente virtual (venv) primero?")
     print("  Mac:     source .venv/bin/activate")
     print("  Windows: .venv\\Scripts\\activate")
@@ -45,11 +51,38 @@ if int(paramiko.__version__.split(".")[0]) >= 4:
 HOST = "rumad.uprm.edu"
 PORT = 22
 LOGIN_USER = "estudiante"
+# RUMAD's SSH host key fingerprint(s). The program refuses to send anything to
+# a server that doesn't have one of these keys, so a fake "RUMAD" (for example
+# on a hijacked Wi-Fi network) can't collect anyone's personal info.
+# If RUMAD ever changes its key, check the new one (PuTTY shows it the first
+# time you connect, and so does `ssh estudiante@rumad.uprm.edu`) and add it here.
+RUMAD_HOST_KEYS = {
+    "SHA256:WsK15iIwIHek0BOwQ7ofG9iayZrXBgRXWMQURSaxUAY",  # ssh-rsa 2048, checked 2026-12-12
+}
 COLS, ROWS = 80, 24
 # --start-at is read as Puerto Rico time (AST). Puerto Rico has no daylight saving.
 PR_TZ = dt.timezone(dt.timedelta(hours=-4), "AST")
-HERE = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_CREDS = os.path.join(HERE, "credentials.json")
+# Where courses.txt and the logs are saved. When built into an app with
+# PyInstaller (see .github/workflows/build.yml), __file__ points inside a temp
+# folder that is deleted on exit, so use the folder the app itself is in.
+FROZEN = getattr(sys, "frozen", False)
+HERE = os.path.dirname(os.path.abspath(sys.executable if FROZEN else __file__))
+
+
+def private_dir():
+    """Per-user folder for the saved login info. Unlike Documents, Desktop or the
+    app's own folder, it is not synced to OneDrive / iCloud by default."""
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA") or os.path.expanduser("~")
+        return os.path.join(base, "RUMAD-Auto-Enroll")
+    if sys.platform == "darwin":
+        return os.path.expanduser("~/Library/Application Support/RUMAD-Auto-Enroll")
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    return os.path.join(base, "rumad-auto-enroll")
+
+
+DEFAULT_CREDS = os.path.join(private_dir(), "credentials.json")
+OLD_CREDS = os.path.join(HERE, "credentials.json")  # where older versions saved it
 
 CRED_FIELDS = ("student_id", "access_code", "ssn_last4", "birth_date")
 
@@ -179,13 +212,40 @@ def prompt_credentials():
     }
 
 
-def save_credentials(creds, path, quiet=False):
-    with open(path, "w") as f:
-        json.dump(creds, f, indent=2)
+def private_open(path):
+    """Open `path` for writing so that only you can read it, from the very first
+    moment (not created readable and locked afterwards)."""
+    folder = os.path.dirname(os.path.abspath(path))
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
-        os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)  # only you can read it
+        os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)  # if it already existed
     except OSError:
         pass
+    return os.fdopen(fd, "w", encoding="utf-8")
+
+
+def move_old_credentials():
+    """Older versions saved credentials.json next to the script/app. Move it to
+    the private folder (bilingual: the language isn't known yet)."""
+    if not os.path.exists(OLD_CREDS) or os.path.abspath(OLD_CREDS) == os.path.abspath(DEFAULT_CREDS):
+        return
+    if os.path.exists(DEFAULT_CREDS):
+        print(f"Note / Nota: {OLD_CREDS} is an old copy of your login info and can be deleted.")
+        print(f"             Es una copia vieja de tu información y se puede borrar.")
+        return
+    try:
+        os.makedirs(os.path.dirname(DEFAULT_CREDS), mode=0o700, exist_ok=True)
+        shutil.move(OLD_CREDS, DEFAULT_CREDS)
+        os.chmod(DEFAULT_CREDS, stat.S_IRUSR | stat.S_IWUSR)
+        print(f"Moved your saved login info to / Se movió tu información guardada a:\n  {DEFAULT_CREDS}")
+    except OSError as e:
+        print(f"Could not move / No se pudo mover {OLD_CREDS}: {e}")
+
+
+def save_credentials(creds, path, quiet=False):
+    with private_open(path) as f:
+        json.dump(creds, f, indent=2)
     if not quiet:
         print(t("saved", path=path))
 
@@ -245,7 +305,10 @@ class Rumad:
         self.screen = pyte.Screen(COLS, ROWS)
         self.stream = pyte.Stream(self.screen)
         self.secrets = [s for s in secrets if s]
-        self.log = open(log_path, "a", encoding="utf-8") if log_path else None
+        self.log = None
+        if log_path:  # screens are masked, but still only readable by you
+            fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            self.log = os.fdopen(fd, "a", encoding="utf-8")
         self.verbose = verbose
         self.transport = None
         self.chan = None
@@ -257,6 +320,7 @@ class Rumad:
         tr = paramiko.Transport(sock)
         self.transport = tr  # set right away so close() cleans up failed attempts too
         tr.start_client(timeout=20)
+        self.check_host_key(tr.get_remote_server_key())
         # RUMAD's "password" is blank. Send it as the very first auth request:
         # RUMAD's OpenVMS server hangs up if we probe with "none" first (that
         # was the old login bug), so "none" is never tried.
@@ -289,6 +353,13 @@ class Rumad:
         self.chan.get_pty(term="xterm", width=COLS, height=ROWS)
         self.chan.invoke_shell()
         self.chan.settimeout(0.0)
+
+    def check_host_key(self, key):
+        """Stop, before anything is sent, unless the server really is RUMAD."""
+        fp = "SHA256:" + base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().rstrip("=")
+        if fp not in RUMAD_HOST_KEYS:
+            # SystemExit, not EnrollError: this must never be retried quietly.
+            raise SystemExit(t("bad_host_key", host=HOST, fp=f"{key.get_name()} {fp}"))
 
     def close(self):
         try:
@@ -890,7 +961,7 @@ def run_once(creds, semester, courses, args):
         bot.close()
 
 
-def main():
+def build_parser():
     ap = argparse.ArgumentParser(description="Auto-enroll in UPRM courses through RUMAD.")
     ap.add_argument("-s", "--semester", choices=SEMESTERS, help="1=Aug-Dec, 2=Jan-May, 3=summer 1, 4=summer 2")
     ap.add_argument("-c", "--course", action="append", default=[],
@@ -912,7 +983,10 @@ def main():
     ap.add_argument("--lang", choices=["en", "es"],
                     help="language for this run: en=English, es=Spanish (default: the one chosen in --setup)")
     ap.add_argument("-v", "--verbose", action="store_true", help="print every key sent and save SSH details to rumad_ssh_debug.log")
-    args = ap.parse_args()
+    return ap
+
+
+def run(args):
     if args.verbose:
         paramiko.util.log_to_file(os.path.join(HERE, "rumad_ssh_debug.log"))
 
@@ -999,7 +1073,9 @@ def main():
         except TooEarly as e:
             if e.when:
                 print("\n" + t("too_early", when=f"{e.when:%Y-%m-%d %I:%M %p}",
-                                local=f"{e.when.astimezone():%I:%M %p %Z}", arg=f"{e.when:%Y-%m-%d %H:%M}"))
+                                local=f"{e.when.astimezone():%I:%M %p %Z}"))
+                hint = "too_early_menu" if getattr(args, "menu", False) else "too_early_cli"
+                print(t(hint, arg=f"{e.when:%Y-%m-%d %H:%M}"))
             else:
                 print(t("problem", e=t("conn_closed", screen="")))
             print(t("snapshots", log=args.log))
@@ -1013,13 +1089,245 @@ def main():
             print(t("retrying", s=args.retry_delay, a=attempt, r=args.retries))
             time.sleep(args.retry_delay)
 
-    print(t("result"))
+    print_result(courses, results)
+    print(t("snapshots", log=args.log))
+    print(t("double_check"))
+
+
+# --------------------------------------------------------------------------- #
+# Look: start-up banner and the result "monitor"
+# --------------------------------------------------------------------------- #
+def use_color():
+    if os.environ.get("NO_COLOR") or not sys.stdout.isatty():
+        return False
+    if sys.platform == "win32":
+        os.system("")  # turns on color codes in the Windows console
+    return True
+
+
+COLOR = use_color()
+
+
+def paint(text, code):
+    """`text` in an ANSI color/style, or plain when colors are off."""
+    return f"\033[{code}m{text}\033[0m" if COLOR else text
+
+
+GREENS = ("38;5;40", "38;5;40", "38;5;34", "38;5;34", "38;5;28", "38;5;22")  # bright -> dark
+GREEN, RED, DIM, BOLD = "38;5;34", "38;5;160", "2", "1"
+
+BLOCK_LETTERS = {
+    "R": ["██████╗ ", "██╔══██╗", "██████╔╝", "██╔══██╗", "██║  ██║", "╚═╝  ╚═╝"],
+    "U": ["██╗   ██╗", "██║   ██║", "██║   ██║", "██║   ██║", "╚██████╔╝", " ╚═════╝ "],
+    "M": ["███╗   ███╗", "████╗ ████║", "██╔████╔██║", "██║╚██╔╝██║", "██║ ╚═╝ ██║", "╚═╝     ╚═╝"],
+    "A": [" █████╗ ", "██╔══██╗", "███████║", "██╔══██║", "██║  ██║", "╚═╝  ╚═╝"],
+    "D": ["██████╗ ", "██╔══██╗", "██║  ██║", "██║  ██║", "██████╔╝", "╚═════╝ "],
+}
+
+
+def show_banner():
+    """Shown once at start-up."""
+    try:
+        print()
+        for i in range(6):
+            print("  " + paint("".join(BLOCK_LETTERS[c][i] for c in "RUMAD"), GREENS[i]))
+        print("      " + paint("A U T O - E N R O L L", BOLD) + "   " + paint("·  UPR Mayagüez", DIM))
+        print()
+    except UnicodeEncodeError:  # a console that can't show the block characters
+        print("\n  RUMAD Auto-Enroll - UPR Mayaguez")
+
+
+RESULT_MARKS = {"ENROLLED": ("✓", GREEN), "ALREADY": ("=", GREEN), "FAILED": ("✗", RED), "NOT TRIED": ("-", DIM)}
+
+
+def print_result(courses, results):
+    """The result as a little retro monitor, then details for anything that failed."""
+    rows = []
+    for code, _ in courses:
+        status, detail = results.get(code, ("NOT TRIED", None))
+        sec = detail if status == "ENROLLED" else ""
+        rows.append((code, sec, status))
+    inner = max(18, max(len(f" {c} {s:<5}  ✓ ") for c, s, _ in rows))
+    counts = {}
+    for _, _, status in rows:
+        counts[status] = counts.get(status, 0) + 1
+    side = [paint(t("r_title"), BOLD), paint("─" * len(t("r_title")), GREEN)]
+    for status in ("ENROLLED", "ALREADY", "FAILED", "NOT TRIED"):
+        if counts.get(status):
+            mark, color = RESULT_MARKS[status]
+            side.append(paint(mark, color) + " " + t("r_" + status, n=counts[status]))
+
+    def line(styled, plain):
+        return paint("│", GREEN) + styled + " " * (inner - len(plain)) + paint("│", GREEN)
+
+    screen = [paint("┌" + "─" * inner + "┐", GREEN),
+              line(" " + paint(">", DIM) + " FIN" + paint("_", GREEN), " > FIN_")]
+    for code, sec, status in rows:
+        mark, color = RESULT_MARKS[status]
+        text = f" {code} {sec:<5}  "
+        screen.append(line(text + paint(mark, color), text + mark))
+    half = inner // 2
+    screen.append(paint("└" + "─" * half + "┬" + "─" * (inner - half - 1) + "┘", GREEN))
+    screen.append(paint(" " * (half - 1) + "──┴──", GREEN))
+
+    try:
+        print()
+        for i, left in enumerate(screen):
+            right = side[i] if i < len(side) else ""
+            print("  " + left + ("   " + right if right else ""))
+    except UnicodeEncodeError:
+        pass
+    # Details: section numbers and RUMAD's messages for what didn't work.
+    print()
     for code, _ in courses:
         status, detail = results.get(code, ("NOT TRIED", None))
         extra = t("section_word", sec=detail) if status == "ENROLLED" else (f"  ({detail})" if detail else "")
         print(f"  {code}: {t('st_' + status)}{extra}")
-    print(t("snapshots", log=args.log))
-    print(t("double_check"))
+
+
+# --------------------------------------------------------------------------- #
+# Menu: used when the program is started with no options, e.g. by
+# double-clicking the downloaded app. Asks for everything the options do.
+# --------------------------------------------------------------------------- #
+def ask_start_at():
+    """A Puerto Rico start time, or None to start right away."""
+    print(t("m_start_q"))
+    while True:
+        value = input(t("m_start_prompt")).strip()
+        if not value:
+            return None
+        try:
+            parse_start_at(value)
+            return value
+        except SystemExit as e:
+            print(f"  {e}")
+
+
+def ask_number(prompt, default):
+    while True:
+        value = input(prompt).strip()
+        if not value:
+            return default
+        if value.isdigit():
+            return int(value)
+        print(t("only_digits"))
+
+
+def ask_courses(args):
+    """Fill args.file or args.course, offering courses.txt next to the app."""
+    path = os.path.join(HERE, "courses.txt")
+    if os.path.exists(path):
+        try:
+            found = read_courses_file(path)
+        except SystemExit as e:  # a bad line in the file
+            print(f"  {path}: {e}")
+            found = []
+        if found:
+            print(t("m_found_file", path=path))
+            for code, secs in found:
+                print(t("plan_course", code=code, secs=", ".join(secs)))
+            if not is_no(input(t("m_use_file"))):
+                args.file = path
+                return
+    print("\n" + t("enter_courses"))
+    print(t("course_ex"))
+    while True:
+        line = input(t("course_prompt")).strip()
+        if not line:
+            if args.course:
+                break
+            print(t("no_courses"))
+            continue
+        try:
+            if parse_course(line):
+                args.course.append(line)
+        except SystemExit as e:  # bad code or no section: ask again
+            print(f"  {e}")
+    offer_save_courses(args.course, path)
+
+
+def offer_save_courses(lines, path):
+    """Offer to save typed courses to courses.txt so next time they're one Enter away."""
+    q = "m_replace_file" if os.path.exists(path) else "m_save_file"
+    if not is_yes(input(t(q, path=path))):
+        return
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(t("m_file_header") + "\n")
+            for line in lines:
+                code, secs = parse_course(line)
+                f.write(f"{code}:{','.join(secs)}\n")
+        print(t("m_file_saved", path=path))
+    except OSError as e:
+        print(t("problem", e=e))
+
+
+def ask_semester(args):
+    print()
+    while args.semester not in SEMESTERS:
+        for k, v in semesters().items():
+            print(f"  {k} = {v}")
+        args.semester = input(t("sem_prompt")).strip()
+
+
+def menu():
+    global LANG
+    LANG = saved_language(DEFAULT_CREDS) or ask_language()
+    while True:
+        print(t("m_title"))
+        if not os.path.exists(DEFAULT_CREDS):
+            print(t("m_first_time"))
+        print(t("m_options"))
+        try:
+            choice = input("> ").strip().upper()
+        except (KeyboardInterrupt, EOFError):
+            print()
+            return
+        args = build_parser().parse_args([])
+        args.menu = True
+        if choice == "1":
+            ask_courses(args)
+            ask_semester(args)
+            args.start_at = ask_start_at()
+            if args.start_at:
+                args.retries = ask_number(t("m_retries", n=30), 30)
+                args.retry_delay = ask_number(t("m_delay", n=10), 10)
+            else:
+                args.retries = ask_number(t("m_retries", n=0), 0)
+                if args.retries:
+                    args.retry_delay = ask_number(t("m_delay", n=args.retry_delay), args.retry_delay)
+        elif choice == "2":
+            args.curriculum = True
+        elif choice == "3":
+            args.setup = True
+        elif choice in ("0", "Q", "S"):
+            return
+        else:
+            print(t("m_bad_choice"))
+            continue
+        try:
+            run(args)
+        except KeyboardInterrupt:
+            print(t("cancelled"))
+        except SystemExit as e:
+            if isinstance(e.code, str):
+                print(e.code)
+        try:
+            input(t("m_back"))
+        except (KeyboardInterrupt, EOFError):
+            print()
+            return
+
+
+def main():
+    if not any(a in ("-h", "--help") for a in sys.argv[1:]):
+        show_banner()
+    if not any(a == "--creds" or a.startswith("--creds=") for a in sys.argv[1:]):
+        move_old_credentials()
+    if len(sys.argv) == 1:
+        menu()
+    else:
+        run(build_parser().parse_args())
 
 
 if __name__ == "__main__":

@@ -1,0 +1,104 @@
+# Builds the download-and-run apps with PyInstaller:
+#   RUMAD-Auto-Enroll-Windows.exe  and  RUMAD-Auto-Enroll-Mac.zip
+#
+# - Run it by hand: GitHub -> Actions -> "Build apps" -> Run workflow.
+#   The files show up under "Artifacts" on that run's page.
+# - Push a tag like v1.0.0 (git tag v1.0.0 && git push origin v1.0.0) and it
+#   also creates a GitHub Release with both files and SHA256SUMS.txt attached.
+#
+# Security:
+# - Every action is pinned to an exact commit (the comment says which version),
+#   so a moved or hijacked tag can't change what runs here.
+# - Library versions are pinned in requirements-build.txt.
+# - Each file gets a build attestation: anyone can check with
+#   `gh attestation verify <file> --repo CarlosBerm/RUMAD-Auto-Enroll`
+#   that GitHub built it from this repo's code.
+# - Only the release job can write to the repo, and it runs no third-party
+#   build tools, only the release upload.
+name: Build apps
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions: {}  # nothing by default; each job asks for only what it needs
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            file: RUMAD-Auto-Enroll-Windows.exe
+          - os: macos-latest  # Apple Silicon (M1 and newer)
+            file: RUMAD-Auto-Enroll-Mac.zip
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write      # for the build attestation
+      attestations: write  # for the build attestation
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install libraries
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-build.txt
+
+      - name: Build
+        run: pyinstaller --onefile --console --name RUMAD-Auto-Enroll rumad_enroll.py
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        run: Move-Item dist/RUMAD-Auto-Enroll.exe "dist/${{ matrix.file }}"
+
+      - name: Package (Mac)
+        if: runner.os == 'macOS'
+        # Zipped so the "can run" permission survives the download.
+        run: |
+          cd dist
+          chmod +x RUMAD-Auto-Enroll
+          zip "${{ matrix.file }}" RUMAD-Auto-Enroll
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with:
+          subject-path: dist/${{ matrix.file }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: ${{ matrix.file }}
+          path: dist/${{ matrix.file }}
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # to create the Release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          path: release
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: release
+        run: sha256sum RUMAD-Auto-Enroll-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - name: Create Release
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60  # v3.0.5
+        with:
+          files: |
+            release/RUMAD-Auto-Enroll-Windows.exe
+            release/RUMAD-Auto-Enroll-Mac.zip
+            release/SHA256SUMS.txt

@@ -21,3 +21,8 @@ env/
 .idea/
 .DS_Store
 Thumbs.db
+
+# --- PyInstaller (app builds) ---
+build/
+dist/
+*.spec

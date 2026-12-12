@@ -21,8 +21,8 @@ MSG = {
     "saved": ("Saved login info to {path}", "Información guardada en {path}"),
     "no_saved": ("No saved login info found at {path}.", "No hay información guardada en {path}."),
     "save_q": ("Save this info for next semester? [y/N]: ", "¿Guardar esta información para el próximo semestre? [s/N]: "),
-    "creds_missing": ("{path} is missing: {fields}. Run --setup again.",
-                      "A {path} le falta: {fields}. Corre --setup otra vez."),
+    "creds_missing": ("{path} is missing: {fields}. Run --setup again (or option 3 in the menu).",
+                      "A {path} le falta: {fields}. Corre --setup otra vez (u opción 3 en el menú)."),
     "lang_saved": ("Language saved to {path}", "Idioma guardado en {path}"),
     # courses
     "bad_code": ("Bad course code '{code}'. Use 4 letters + 4 digits, ex. HUMA3112.",
@@ -42,14 +42,25 @@ MSG = {
                      "No se pudo entrar como 'estudiante' con contraseña en blanco.\n"
                      "    Versión del servidor: {version}\n    {details}\n"
                      "    Envía este mensaje completo a quien mantiene el programa."),
+    "bad_host_key": ("\nSTOPPED: the server answering as {host} is not the real RUMAD (its key is {fp}).\n"
+                     "Nothing was sent: no ID, code, SSN or birth date. This can mean the Wi-Fi network you're on\n"
+                     "is intercepting connections. Try a different network (ex. your phone's hotspot).\n"
+                     "If it keeps happening on every network, RUMAD may have changed its key:\n"
+                     "tell whoever maintains this program, and use PuTTY until it's updated.",
+                     "\nDETENIDO: el servidor que contesta como {host} no es el RUMAD real (su llave es {fp}).\n"
+                     "No se envió nada: ni número de estudiante, código, seguro social ni fecha de nacimiento. Puede\n"
+                     "ser que la red Wi-Fi donde estás esté interceptando conexiones. Prueba otra red (ej. el hotspot\n"
+                     "de tu celular). Si pasa en todas las redes, puede que RUMAD haya cambiado su llave: avísale a\n"
+                     "quien mantiene este programa y usa PuTTY hasta que lo actualicen."),
     "conn_closed": ("RUMAD closed the connection. Last thing on screen:\n{screen}",
                     "RUMAD cerró la conexión. Lo último en pantalla:\n{screen}"),
     "too_early": ("RUMAD says it isn't your turn yet ('Estudiante adelantado al DIA o la HORA asignada').\n"
-                  "  Your turn: {when} Puerto Rico time ({local} on this computer). Nothing was enrolled.\n"
-                  "  Run it again with:  --start-at \"{arg}\"",
+                  "  Your turn: {when} Puerto Rico time ({local} on this computer). Nothing was enrolled.",
                   "RUMAD dice que todavía no es tu turno ('Estudiante adelantado al DIA o la HORA asignada').\n"
-                  "  Tu turno: {when} hora de Puerto Rico ({local} en esta computadora). No se matriculó nada.\n"
-                  "  Córrelo otra vez con:  --start-at \"{arg}\""),
+                  "  Tu turno: {when} hora de Puerto Rico ({local} en esta computadora). No se matriculó nada."),
+    "too_early_cli": ('  Run it again with:  --start-at "{arg}"', '  Córrelo otra vez con:  --start-at "{arg}"'),
+    "too_early_menu": ("  Run it again and, when it asks for a start time, type:  {arg}",
+                       "  Córrelo otra vez y, cuando pregunte la hora de comienzo, escribe:  {arg}"),
     "logged_out": ("  Logged out of RUMAD properly (S / 0).", "  Saliste de RUMAD correctamente (S / 0)."),
     "forced_out": ("  Couldn't reach RUMAD's exit menu, so the connection was closed instead. "
                    "Your enrollment is not affected.",
@@ -120,11 +131,15 @@ MSG = {
     "problem": ("\n  Problem: {e}", "\n  Problema: {e}"),
     "giving_up": ("Giving up. Screen snapshots are in {log}", "Me rindo. Las capturas de pantalla están en {log}"),
     "retrying": ("  Retrying in {s}s ({a}/{r})...", "  Intentando otra vez en {s}s ({a}/{r})..."),
-    "result": ("\n===== RESULT =====", "\n===== RESULTADO ====="),
     "st_ENROLLED": ("ENROLLED", "MATRICULADO"),
     "st_ALREADY": ("ALREADY ENROLLED", "YA MATRICULADO"),
     "st_FAILED": ("FAILED", "NO SE PUDO"),
     "st_NOT TRIED": ("NOT TRIED", "NO SE INTENTÓ"),
+    "r_title": ("RESULT", "RESULTADO"),
+    "r_ENROLLED": ("Enrolled: {n}", "Matriculados: {n}"),
+    "r_ALREADY": ("Already enrolled: {n}", "Ya matriculados: {n}"),
+    "r_FAILED": ("Failed: {n}", "No se pudo: {n}"),
+    "r_NOT TRIED": ("Not tried: {n}", "No se intentó: {n}"),
     "section_word": (" section {sec}", " sección {sec}"),
     "snapshots": ("\nScreen snapshots saved to {log}", "\nCapturas de pantalla guardadas en {log}"),
     "double_check": ("Always double-check your schedule in RUMAD / the student portal.",
@@ -138,8 +153,8 @@ MSG = {
     "still_waiting": ("    still waiting ({s}s)...", "    todavía esperando ({s}s)..."),
     "curr_timeout": ("The curriculum never appeared after 5 minutes.",
                      "El currículo nunca apareció después de 5 minutos."),
-    "info_rejected": ("RUMAD didn't accept the personal info (still on the form). Check your info with --setup.",
-                      "RUMAD no aceptó la información personal (sigue en el formulario). Revisa tu información con --setup."),
+    "info_rejected": ("RUMAD didn't accept the personal info (still on the form). Check your info with --setup (or option 3 in the menu).",
+                      "RUMAD no aceptó la información personal (sigue en el formulario). Revisa tu información con --setup (u opción 3 en el menú)."),
     "page_read": ("  Read page {n}.", "  Página {n} leída."),
     "curr_title": ("\n===== CURRICULUM (unofficial) =====", "\n===== CURRÍCULO (no oficial) ====="),
     "curr_empty": ("  No courses found on the curriculum pages. See the log.",
@@ -160,4 +175,34 @@ MSG = {
     "curr_failed": ("Couldn't read your curriculum. Screen snapshots are in {log}",
                     "No se pudo leer tu currículo. Las capturas de pantalla están en {log}"),
     "cancelled": ("\nCancelled.", "\nCancelado."),
+    # menu (when started with no options, e.g. by double-clicking the app)
+    "m_title": ("\n===== RUMAD Auto-Enroll =====", "\n===== RUMAD Auto-Enroll ====="),
+    "m_first_time": ("  First time? Choose 3 to save your login info, then 2 to test it.",
+                     "  ¿Primera vez? Escoge 3 para guardar tu información, luego 2 para probarla."),
+    "m_options": ("  1 = Enroll (Alta)\n  2 = View my curriculum (enrolls nothing, good for testing)\n"
+                  "  3 = Save / change my login info and language\n  0 = Exit",
+                  "  1 = Matricular (Alta)\n  2 = Ver mi currículo (no matricula nada, bueno para probar)\n"
+                  "  3 = Guardar / cambiar mi información y el idioma\n  0 = Salir"),
+    "m_bad_choice": ("  Type 1, 2, 3 or 0.", "  Escribe 1, 2, 3 o 0."),
+    "m_back": ("\nPress Enter to go back to the menu...", "\nOprime Enter para volver al menú..."),
+    "m_found_file": ("\nFound {path}:", "\nSe encontró {path}:"),
+    "m_use_file": ("Use these courses? (y/n): ", "¿Usar estos cursos? (s/n): "),
+    "m_save_file": ("Save these courses to {path} so you can reuse them next time? (y/n): ",
+                    "¿Guardar estos cursos en {path} para usarlos la próxima vez? (s/n): "),
+    "m_replace_file": ("Replace the courses in {path} with these? (y/n): ",
+                       "¿Reemplazar los cursos en {path} con estos? (s/n): "),
+    "m_file_saved": ("  Saved. Next time just press Enter to use them, or edit the file "
+                     "(one course per line, COURSE:SECTION,BACKUP...).",
+                     "  Guardado. La próxima vez solo oprime Enter para usarlos, o edita el archivo "
+                     "(un curso por línea, CURSO:SECCIÓN,ALTERNA...)."),
+    "m_file_header": ("# One course per line: COURSE:SECTION,BACKUP,BACKUP...  (lines starting with # are ignored)",
+                      "# Un curso por línea: CURSO:SECCIÓN,ALTERNA,ALTERNA...  (las líneas que empiezan con # se ignoran)"),
+    "m_start_q": ("\nWait and start at your enrollment time? Type it as YYYY-MM-DD HH:MM\n"
+                  "(Puerto Rico time, 24-hour, ex. 2026-11-20 07:00), or just press Enter to start now.",
+                  "\n¿Esperar y comenzar a tu hora de matrícula? Escríbela como AAAA-MM-DD HH:MM\n"
+                  "(hora de Puerto Rico, 24 horas, ej. 2026-11-20 07:00), o solo oprime Enter para comenzar ahora."),
+    "m_start_prompt": ("  start time> ", "  hora de comienzo> "),
+    "m_retries": ("If RUMAD isn't open yet or the connection fails, how many times to retry? [Enter = {n}]: ",
+                  "Si RUMAD no ha abierto o la conexión falla, ¿cuántas veces intentar otra vez? [Enter = {n}]: "),
+    "m_delay": ("Seconds between retries [Enter = {n}]: ", "Segundos entre intentos [Enter = {n}]: "),
 }

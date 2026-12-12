@@ -1,0 +1,6 @@
+# Exact versions used by .github/workflows/build.yml to build the apps,
+# so a release never picks up a surprise new version of a library.
+# Update on purpose: change a version here, build, test, then release.
+paramiko==3.5.1
+pyte==0.8.2
+pyinstaller==6.22.3

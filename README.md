@@ -33,6 +33,40 @@ PuTTY works fine, and the script does the same steps you'd do by hand. The diffe
 
 ---
 
+## Easiest way: download the app (no Python needed)
+
+1. Go to the **Releases** page of this repo (right side of the GitHub page) and download:
+   > **Only download the app from this repo's Releases page.** The app asks for your SSN digits and birth date, so a modified copy shared in a group chat or another site could steal them. See *Checking that your download is real* below.
+   - **Windows:** `RUMAD-Auto-Enroll-Windows.exe`
+   - **Mac (M1 or newer):** `RUMAD-Auto-Enroll-Mac.zip`, then double-click it to unzip.
+2. Make a folder for it (for example `Documents/RUMAD`) and move the app there. Your `courses.txt` and the log (`rumad_log.txt`) are saved **in the same folder as the app**. Your login info is saved in a private folder on your computer instead (see *Save your login info* below).
+3. Open it:
+   - **Windows:** double-click it. Windows may say *"Windows protected your PC"*, because the app isn't signed (signing costs money). Click **More info → Run anyway**.
+   - **Mac:** the first time, **right-click → Open**, then **Open** again. A plain double-click gets blocked because the app isn't from an identified developer. If you only see *"Move to Trash"*, go to **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**. It opens in a Terminal window.
+4. A menu appears:
+   ```
+   1 = Enroll (Alta)
+   2 = View my curriculum (enrolls nothing, good for testing)
+   3 = Save / change my login info and language
+   0 = Exit
+   ```
+   The first time, choose **3** to save your login info, then **2** to check that it works. On enrollment day, choose **1**. It asks for your courses, the semester, and (optionally) the time your turn starts, and waits until then. Read *Start right when your enrollment window opens* below for tips.
+
+**Your courses don't have to be typed every time.** After you type them, the app offers to save them to `courses.txt` in the same folder. Next time it shows that list and asks `Use these courses? (y/n)`: press Enter to use them, or `n` to type new ones. You can also open `courses.txt` in Notepad or TextEdit and change it (one course per line, like `HUMA3112:001D,002D`). If you edit it in TextEdit, keep it as plain text (**Format → Make Plain Text**).
+
+### Checking that your download is real (optional)
+Every Release includes a `SHA256SUMS.txt` file. Compare your download's fingerprint with the one listed there:
+- **Windows (PowerShell):** `Get-FileHash RUMAD-Auto-Enroll-Windows.exe`
+- **Mac (Terminal):** `shasum -a 256 RUMAD-Auto-Enroll-Mac.zip`
+
+If they're different, don't open the file. If you have the GitHub CLI, `gh attestation verify <file> --repo CarlosBerm/RUMAD-Auto-Enroll` also proves that GitHub built the file from this repo's code.
+
+The app does everything the Python script does. All the `--options` below work with it too, from a terminal (ex. `RUMAD-Auto-Enroll.exe --curriculum`). If you use the app, you can skip sections 0 and 1.
+
+> **For the maintainer:** the apps are built by GitHub Actions (`.github/workflows/build.yml`). Push a tag (`git tag v1.0.0 && git push origin v1.0.0`) to build both and attach them to a new Release. Or run **Actions → Build apps → Run workflow** to get them as downloads on that run's page without making a Release. To build the Mac one locally: `pip install pyinstaller`, then `pyinstaller --onefile --name RUMAD-Auto-Enroll rumad_enroll.py`. The result is in `dist/`. A Windows `.exe` can only be built on Windows.
+
+---
+
 ## 0. Get the code onto your computer
 
 You need **Git** and **Python 3**:
@@ -105,7 +139,11 @@ First it asks you to pick a language: `1` = English, `2` = Español. Everything 
 | Last 4 of SSN | `1234` | hidden while typing |
 | Date of birth | `01312005` | MMDDYYYY, no slashes |
 
-This creates `credentials.json` next to the script. **This file holds personal info.** Don't share it, upload it to GitHub, or send it to anyone. If you'd rather not save it, skip `--setup`. The script will ask for the info each time and offer to save it.
+This creates `credentials.json` in a private folder that only your user account can read and that isn't synced to OneDrive or iCloud:
+- **Windows:** `%LOCALAPPDATA%\RUMAD-Auto-Enroll\credentials.json`
+- **Mac:** `~/Library/Application Support/RUMAD-Auto-Enroll/credentials.json`
+
+(Older versions saved it next to the script. It's moved to the private folder automatically the next time you run it.) **This file holds personal info.** Don't share it, upload it to GitHub, or send it to anyone. If you'd rather not save it, skip `--setup`. The script will ask for the info each time and offer to save it.
 
 ---
 
@@ -197,6 +235,7 @@ At the end you'll see something like:
 - **"Semester menu never appeared"**: your login info is probably wrong. Run `--setup` again.
 - **"Personal-info screen never appeared"**: enrollment is probably closed right now, or it isn't your turn yet.
 - **"Could not log in as 'estudiante'"**: the SSH login itself failed, before any of your info was sent. The message lists what the server said for each login method. Run again with `-v`, then send that message and the file `rumad_ssh_debug.log` to whoever maintains the script. Also check whether `ssh estudiante@rumad.uprm.edu` (press Enter at the password prompt) works by hand.
+- **"STOPPED: the server answering as rumad.uprm.edu is not the real RUMAD"**: the program checks RUMAD's identity before sending anything. Nothing was sent. The network you're on may be intercepting connections (common on some public Wi-Fi), so try another network, like your phone's hotspot. If it happens on every network, RUMAD may have changed its key. The maintainer should compare the new key with what PuTTY or `ssh estudiante@rumad.uprm.edu` shows and add it to `RUMAD_HOST_KEYS` in `rumad_enroll.py`.
 - **"Incompatible ssh peer (no acceptable host key)"** or **"paramiko … is too new"**: you have a paramiko version that's too new. RUMAD uses an old SSH key type that paramiko 4+ no longer supports. With the venv active, run `pip install -r requirements.txt`. That installs the right version.
 - If RUMAD changes its screens, the script can get stuck. Send `rumad_log.txt` to whoever maintains the script so the screen text it looks for can be updated.
 
