@@ -1,6 +1,6 @@
 # RUMAD Auto-Enroll (UPRM Matrícula)
 
-A Python script that does your *matrícula* in RUMAD for you. It does the same steps as the PuTTY guide, but you only have to confirm once:
+A Python script that does your *matrícula* in RUMAD for you. It does the same steps as the [PuTTY guide](How-To-Use-PuTTY-for-Enrollment.pdf), but you only have to confirm once:
 
 1. It connects to `rumad.uprm.edu` over SSH and logs in as `estudiante`.
    - **Checkpoint:** it shows the semester and courses it's about to try and asks `Proceed with enrollment? (y/n)`. Nothing is entered until you type `y`. `n` stops without enrolling. Normally this happens right after logging in; with `--start-at` it happens **before** the wait.
@@ -29,20 +29,27 @@ PuTTY works fine, and the script does the same steps you'd do by hand. The diffe
 - **You can test it before enrollment opens.** `--curriculum` logs in and shows your curriculum without enrolling anything, so you know your login info works before the day that matters.
 - **You're still in control.** It shows you the semester and courses and asks `Proceed with enrollment? (y/n)` before it enters anything.
 
-**When to use PuTTY instead:** the script only does **Alta** (enroll). For **Baja** (drop) or **Cambio** (change section), use PuTTY as shown in the guide. And if something looks off, you can always log in with PuTTY to check or fix things by hand.
+**When to use PuTTY instead:** the script only does **Alta** (enroll). For **Baja** (drop) or **Cambio** (change section), use PuTTY as shown in the [guide](How-To-Use-PuTTY-for-Enrollment.pdf). And if something looks off, you can always log in with PuTTY to check or fix things by hand.
 
 ---
 
 ## Easiest way: download the app (no Python needed)
 
-1. Go to the **Releases** page of this repo (right side of the GitHub page) and download:
-   > **Only download the app from this repo's Releases page.** The app asks for your SSN digits and birth date, so a modified copy shared in a group chat or another site could steal them. See *Checking that your download is real* below.
+1. Go to the [**Releases** page](https://github.com/CarlosBerm/RUMAD-Auto-Enroll/releases) of this repo (also linked on the right side of the GitHub page) and download:
+   > **Only download the app from this repo's Releases page.** The app asks for your SSN digits and birth date, so a modified copy shared in a group chat or another site could steal them. See [Checking that your download is real](#checking-that-your-download-is-real-optional) below.
    - **Windows:** `RUMAD-Auto-Enroll-Windows.exe`
    - **Mac (M1 or newer):** `RUMAD-Auto-Enroll-Mac.zip`, then double-click it to unzip.
-2. Make a folder for it (for example `Documents/RUMAD`) and move the app there. Your `courses.txt` and the log (`rumad_log.txt`) are saved **in the same folder as the app**. Your login info is saved in a private folder on your computer instead (see *Save your login info* below).
+2. Make a folder for it (for example `Documents/RUMAD`) and move the app there. Your `courses.txt` and the log (`rumad_log.txt`) are saved **in the same folder as the app**. Your login info is saved in a private folder on your computer instead (see [Save your login info](#save-your-login-info) below).
 3. Open it:
    - **Windows:** double-click it. Windows may say *"Windows protected your PC"*, because the app isn't signed (signing costs money). Click **More info → Run anyway**.
-   - **Mac:** the first time, **right-click → Open**, then **Open** again. A plain double-click gets blocked because the app isn't from an identified developer. If you only see *"Move to Trash"*, go to **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**. It opens in a Terminal window.
+   - **Mac:** the first time, macOS blocks it with *"RUMAD-Auto-Enroll" Not Opened: Apple could not verify… is free of malware*, because the app isn't from a registered Apple developer (that costs $99/year). To allow it:
+     1. Click **Done**, **not** *Move to Trash*.
+     2. Open **System Settings → Privacy & Security** and scroll to the bottom. You'll see *"RUMAD-Auto-Enroll" was blocked…* with an **Open Anyway** button. Click it.
+     3. Enter your Mac password, then click **Open** in the pop-up that follows.
+
+     It opens in a Terminal window. You only do this once per download; after that, double-clicking works.
+
+     **Or, from Terminal:** run `xattr -d com.apple.quarantine ` followed by the app's path (tip: type the command plus a space, then drag the app into the Terminal window), and press Enter. That removes the "downloaded from the internet" mark, and double-clicking works from then on.
 4. A menu appears:
    ```
    1 = Enroll (Alta)
@@ -50,20 +57,20 @@ PuTTY works fine, and the script does the same steps you'd do by hand. The diffe
    3 = Save / change my login info and language
    0 = Exit
    ```
-   The first time, choose **3** to save your login info, then **2** to check that it works. On enrollment day, choose **1**. It asks for your courses, the semester, and (optionally) the time your turn starts, and waits until then. Read *Start right when your enrollment window opens* below for tips.
+   The first time, choose **3** to save your login info, then **2** to check that it works. On enrollment day, choose **1**. It asks for your courses, the semester, and (optionally) the time your turn starts, and waits until then. Read [Start right when your enrollment window opens](#3-start-right-when-your-enrollment-window-opens) below for tips.
 
 **Your courses don't have to be typed every time.** After you type them, the app offers to save them to `courses.txt` in the same folder. Next time it shows that list and asks `Use these courses? (y/n)`: press Enter to use them, or `n` to type new ones. You can also open `courses.txt` in Notepad or TextEdit and change it (one course per line, like `HUMA3112:001D,002D`). If you edit it in TextEdit, keep it as plain text (**Format → Make Plain Text**).
 
 ### Checking that your download is real (optional)
-Every Release includes a `SHA256SUMS.txt` file. Compare your download's fingerprint with the one listed there:
+Every [Release](https://github.com/CarlosBerm/RUMAD-Auto-Enroll/releases) includes a `SHA256SUMS.txt` file. Compare your download's fingerprint with the one listed there:
 - **Windows (PowerShell):** `Get-FileHash RUMAD-Auto-Enroll-Windows.exe`
 - **Mac (Terminal):** `shasum -a 256 RUMAD-Auto-Enroll-Mac.zip`
 
 If they're different, don't open the file. If you have the GitHub CLI, `gh attestation verify <file> --repo CarlosBerm/RUMAD-Auto-Enroll` also proves that GitHub built the file from this repo's code.
 
-The app does everything the Python script does. All the `--options` below work with it too, from a terminal (ex. `RUMAD-Auto-Enroll.exe --curriculum`). If you use the app, you can skip sections 0 and 1.
+The app does everything the Python script does. All the [`--options`](#all-options) below work with it too, from a terminal (ex. `RUMAD-Auto-Enroll.exe --curriculum`). If you use the app, you can skip sections [0](#0-get-the-code-onto-your-computer) and [1](#1-one-time-setup).
 
-> **For the maintainer:** the apps are built by GitHub Actions (`.github/workflows/build.yml`). Push a tag (`git tag v1.0.0 && git push origin v1.0.0`) to build both and attach them to a new Release. Or run **Actions → Build apps → Run workflow** to get them as downloads on that run's page without making a Release. To build the Mac one locally: `pip install pyinstaller`, then `pyinstaller --onefile --name RUMAD-Auto-Enroll rumad_enroll.py`. The result is in `dist/`. A Windows `.exe` can only be built on Windows.
+> **For the maintainer:** the apps are built by GitHub Actions ([`.github/workflows/build.yml`](.github/workflows/build.yml)). Push a tag (`git tag v1.0.0 && git push origin v1.0.0`) to build both and attach them to a new Release. Or run **Actions → Build apps → Run workflow** to get them as downloads on that run's page without making a Release. To build the Mac one locally: `pip install pyinstaller`, then `pyinstaller --onefile --name RUMAD-Auto-Enroll rumad_enroll.py`. The result is in `dist/`. A Windows `.exe` can only be built on Windows.
 
 ---
 
@@ -149,7 +156,7 @@ This creates `credentials.json` in a private folder that only your user account 
 
 ## 2. Each semester
 
-First, open a terminal in the folder and activate the venv (`source .venv/bin/activate` on Mac, `.venv\Scripts\activate` on Windows).
+First, open a terminal in the folder and activate the venv (`source .venv/bin/activate` on Mac, `.venv\Scripts\activate` on Windows). Using the [downloaded app](#easiest-way-download-the-app-no-python-needed)? Skip this section and just use the menu.
 
 ### Option A: put the courses on the command line
 ```
@@ -157,7 +164,7 @@ python rumad_enroll.py -s 2 -c HUMA3112:001D,002D -c INGL3101:010 -c MATE3031:00
 ```
 
 ### Option B: use a courses file (easier to reuse)
-Copy `courses.example.txt` to `courses.txt` and edit it:
+Copy [`courses.example.txt`](courses.example.txt) to `courses.txt` and edit it:
 ```
 HUMA3112:001D,002D
 INGL3101:010
@@ -215,14 +222,21 @@ python rumad_enroll.py -s 2 -f courses.txt --start-at "2026-11-20 07:00" --retri
 
 At the end you'll see something like:
 ```
-===== RESULT =====
+  ┌───────────────────┐   RESULT
+  │ > FIN_            │   ──────
+  │ HUMA3112 001D   ✓ │   ✓ Enrolled: 2
+  │ MATE3031 040    ✓ │   ✗ Failed: 1
+  │ INGL3101        ✗ │
+  └─────────┬─────────┘
+          ──┴──
+
   HUMA3112: ENROLLED section 001D
   MATE3031: ENROLLED section 040
   INGL3101: FAILED  (SECCION CERRADA)
 ```
 - **ENROLLED**: the course showed up in your RUMAD list.
 - **ALREADY**: it was already in your list, so the script skipped it.
-- **FAILED**: none of your sections worked. The message is whatever RUMAD showed. **"Curso No Grado"** means you need to contact your department or file a ticket for *ajustes* (same as in the PuTTY guide).
+- **FAILED**: none of your sections worked. The message is whatever RUMAD showed. **"Curso No Grado"** means you need to contact your department or file a ticket for *ajustes* (same as in the [PuTTY guide](How-To-Use-PuTTY-for-Enrollment.pdf)).
 
 **Always double-check your final schedule in RUMAD or the student portal.**
 
@@ -261,6 +275,6 @@ python rumad_enroll.py --help
 ---
 
 ## Notes
-- The script only does **Alta** (enroll). For **Baja** (drop) or **Cambio** (change section), use PuTTY as shown in the guide.
+- The script only does **Alta** (enroll). For **Baja** (drop) or **Cambio** (change section), use PuTTY as shown in the [guide](How-To-Use-PuTTY-for-Enrollment.pdf).
 - Don't run several copies at the same time with the same account.
 - Use this for your own enrollment only. Help/contact for RUMAD itself: CTI-RUM, (787) 832-4040 ext. 2009/2051/2055, computacion@uprm.edu.
